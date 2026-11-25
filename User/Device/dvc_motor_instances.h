@@ -32,6 +32,12 @@ struct MotorInstances
 
     // 夹爪（M2006），独立挂在 CAN2
     MotorDjiC610 clamp{&hfdcan2, MotorDjiId::kId0x201};
+    
+    // BR 测试用
+    // Sky 模块
+    MotorDjiC620 sky_elbow  {&hfdcan2, MotorDjiId::kId0x202};
+    MotorDjiC610 sky_wrist_l{&hfdcan2, MotorDjiId::kId0x203};
+    MotorDjiC610 sky_wrist_r{&hfdcan2, MotorDjiId::kId0x204};
 
     void Init();
 };

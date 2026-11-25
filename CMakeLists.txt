@@ -91,6 +91,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${USER_SOURCES}
     User/Module/Leg/mod_leg.cpp
     User/Driver/drv_math.cpp
+    User/Module/BR/Sky/mod_sky.cpp
 )
 
 # Add include paths

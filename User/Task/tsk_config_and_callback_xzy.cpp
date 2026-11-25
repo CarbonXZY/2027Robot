@@ -130,7 +130,7 @@ void Tim1msCallback()
 {
     Device::DwtUpdate();
 
-    g_chariot.TimCalculatePeriodElapsedCallback();
+    g_chariot.TimCalculatePeriodElapsedCallback(); 
 
     // 入队分频到 100Hz：一包 64 字节装不下腿+底盘+遥控三帧，Send() 内部会拆成
     // 3 包；USB 每 ms 只抽 1 包（1000Hz），若每 ms 都入队就是 3000 包/s 灌进来，
@@ -138,11 +138,11 @@ void Tim1msCallback()
     if (++g_usb_send_mod >= 10)
     {
         g_usb_send_mod = 0;
-        // 校准完成前不上行: 腿反馈还没意义, 免得把一堆 0 发给上位机
-        if (g_chariot.calibration_finished_)
-        {
-            Middleware::g_usb_communication_interface.Send();
-        }
+        // // 校准完成前不上行: 腿反馈还没意义, 免得把一堆 0 发给上位机
+        // if (g_chariot.calibration_finished_)
+        // {
+        // }
+        Middleware::g_usb_communication_interface.Send();
     }
 
     // 推一下 USB 发送环形缓冲，把上行帧真正发出去

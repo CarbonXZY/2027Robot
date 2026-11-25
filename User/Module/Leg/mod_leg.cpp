@@ -208,7 +208,7 @@ bool Leg::HomingStep()
     return all_done;
 }
 
-// 进入运行: 零点已由下限位确定并平移到 initial_height, 两组目标都从 0 开始
+// 进入运行: 零点已由下限位确定并平移到 initial_height_, 两组目标都从 0 开始
 void Leg::EnterRunning()
 {
 
@@ -218,15 +218,15 @@ void Leg::EnterRunning()
         motor_group_[i]->Init(Device::MotorControlMethod::kPosition, kRunningParams);
     }
 
-    // 校准位置对应高度 initial_height: 平移零点, 使下限位读数等于 initial_height。
+    // 校准位置对应高度 initial_height_: 平移零点, 使下限位读数等于 initial_height_。
     // 校准期间的保持指令用的仍是原始堵转角度, 因此不会被提前抬起。
     for (uint32_t i = 0; i < kMotorNum; i++)
     {
-        offset_[i] -= initial_height * static_cast<float>(mechanical_.direction_sign[i]) /
+        offset_[i] -= initial_height_ * static_cast<float>(mechanical_.direction_sign[i]) /
             mechanical_.equivalent_radius[i];
     }
 
-    // 重置运动状态 (目标 0, 即比校准点高 -initial_height) 并刷新当前高度
+    // 重置运动状态 (目标 0, 即比校准点高 -initial_height_) 并刷新当前高度
     ResetMotion();
     UpdateData();
 
@@ -448,8 +448,8 @@ void Leg::ParamValidation()
         }
     }
 
-    // initial_height 必须非正: 正值会让进入 kRunning 后的目标 0 位于下限位以下
-    if (!std::isfinite(initial_height) || initial_height > 0.0f)
+    // initial_height_ 必须非正: 正值会让进入 kRunning 后的目标 0 位于下限位以下
+    if (!std::isfinite(initial_height_) || initial_height_ > 0.0f)
     {
         EnterError();
     }

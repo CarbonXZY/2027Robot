@@ -178,7 +178,7 @@ public:
     // 当前腿高 (前/后组平均高度)
     const Height& GetHeight() const { return now_height_; }
     const Mechanical& GetMechanical() const { return mechanical_; }
-    bool GetCrossCoupeEnable() const { return cross_couple_enable_; }
+    bool GetCrossCoupleEnable() const { return cross_couple_enable_; }
     bool GetMotorAllEnabled() const;
 
     bool IsMasterAxisDone() const;
@@ -203,7 +203,7 @@ protected:
     // 电机编码器偏移量, 下标 lf, rf, lr, rr
     float offset_[kMotorNum] = {};
     // 校准完成（下限位）时对应的高度值, 必须非正; 进入 kRunning 时零点按此平移
-    float initial_height = -0.01f;
+    float initial_height_ = -0.01f;
     // 电机电流重力补偿, 下标 lf, rf, lr, rr
     std::array<float, kMotorNum> gravity_comp = {};
 
