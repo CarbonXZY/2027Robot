@@ -1,0 +1,16 @@
+# @file    sky_block_controller.yaml
+# @author  lyh
+# @date    2026-11-27
+# @brief   SkyBlockController 参数（控制器类型在 launch 里用 --controller-type 指定）。
+
+sky_block_controller:
+  ros__parameters:
+    # 四个 joint 名，需与 robot.urdf 里的声明一致
+    big_arm_joint: sky_block_big_arm_joint
+    small_arm_joint: sky_block_small_arm_joint
+    wrist_joint: sky_block_wrist_joint
+    gripper_joint: sky_block_gripper_joint
+
+    # 动作服务名与整条动作的等待上限（多段航点，取值放宽）
+    action_name: /sky_block/command
+    command_timeout: 20.0

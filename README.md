@@ -2,7 +2,7 @@
 
 R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ros2_control`。
 整车由一块 MCU 通过 USB-CDC 与 PC 相连，PC 上跑一个 `ros2_control_node`，
-把底盘、腿、遥控三条链路统一挂进 `ros2_control`，再通过标准控制器暴露成 ROS 2 话题。
+把底盘、腿、地块、天空方块、遥控几条链路统一挂进 `ros2_control`，再通过标准控制器暴露成 ROS 2 话题。
 
 - 上位机只负责**指令下发与状态回读**，所有底层闭环（电机电流环/速度环）都在下位机固件里。
 - 上下位机之间只有一条 USB-CDC 链路，一根线上按帧 id 复用多个设备的收发。
@@ -30,6 +30,8 @@ R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ro
 | `leg` | 四条腿硬件接口 + `LegController`（自定义控制器 + 状态机） |
 | `earth_block` | 地块硬件接口 + `EarthBlockController`（自定义控制器 + 状态机） |
 | `earth_block_msgs` | 地块动作定义 `Command.action` |
+| `sky_block` | 天空方块硬件接口 + `SkyBlockController`（大臂/小臂/腕/夹爪 4 轴 + 状态机） |
+| `sky_block_msgs` | 天空方块动作定义 `Command.action` |
 | `Telecontrol` | 遥控链路：`SensorInterface`（收帧）+ Broadcaster（→ 话题） |
 | `telecontrol_msgs` | 遥控消息定义 `RcState.msg` |
 | `robot` | 整机 bringup：URDF、launch、人机交互仲裁节点 |
@@ -55,6 +57,7 @@ R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ro
 | 1 | 双向 | 底盘 | `ChassisTx` 4 轮目标速度 / `ChassisRx` 4 轮速度+位置 | tx 16 / rx 32 |
 | 2 | 双向 | 地块 | `EarthBlockTx` 导轨目标+气泵目标 / `EarthBlockRx` 电机反馈+气泵状态 | tx 6 / rx 10 |
 | 3 | 双向 | 腿 | `LegTx` 4 腿目标位置 / `LegRx` 4 腿速度+位置 | tx 16 / rx 32 |
+| 4 | 双向 | 天空方块 | `SkyBlockTx` 大臂/小臂/腕/夹爪目标 / `SkyBlockRx` 三路电机反馈 | tx 16 / rx 24 |
 | 5 | 仅收 | 遥控 | `TelecontrolRx` 摇杆/开关/链路状态 | rx 29 |
 
 id 集中在 `shared_package/Middleware/mid_config.h` 的 `CommFrameId`，需与下位机固件约定一致。
@@ -85,7 +88,7 @@ ros2 launch robot robot.launch
 
 `robot.launch` 会拉起：`robot_state_publisher`、`ros2_control_node`（update_rate 100 Hz）、
 以及 `joint_state_broadcaster` / `mecanum_drive_controller` / `leg_controller` /
-`earth_block_controller` 四个 spawner（遥控器节点当前不启动）。
+`earth_block_controller` / `sky_block_controller` 五个 spawner（遥控器节点当前不启动）。
 
 ## 主要话题
 
