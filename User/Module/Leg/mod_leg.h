@@ -35,6 +35,7 @@ struct LegTx
 {
     // 腿高 (m), 向上为正
     float position[4];
+    // float speed;
 };
 
 struct LegRx
@@ -136,7 +137,7 @@ public:
     Leg& operator=(const Leg&) = delete;
 
     void Init(float average_speed, const Homing& homing,
-        Algorithm::Interpolator::Type interpolator_type = Algorithm::Interpolator::Type::kPolynomial,
+        Algorithm::InterpolatorType interpolator_type = Algorithm::InterpolatorType::kPolynomial,
         float cross_couple_kp = 40);
 
     // 目标高度: 前组/后组各自独立, 也可同时设置
@@ -150,7 +151,7 @@ public:
     }
     void SetTarget(const Height& target) { target_ = target; new_target_flag_ = true; }
 
-    void SetInterpolatorType(Algorithm::Interpolator::Type type) { interpolator_type_ = type; }
+    void SetInterpolatorType(Algorithm::InterpolatorType type) { interpolator_type_ = type; }
     void SetAverageSpeed(float speed) { average_speed_ = speed; }
     void SetCrossCouple(bool enable) { cross_couple_enable_ = enable; }
     // 前/后两组刚度可分别整定
@@ -208,11 +209,11 @@ protected:
     std::array<float, kMotorNum> gravity_comp = {};
 
     // 前组虚拟主轴插值规划器
-    Algorithm::Interpolator front_master_axis_;
+    Algorithm::InterpolatorTime<double> front_master_axis_;
     // 后组虚拟主轴插值规划器
-    Algorithm::Interpolator rear_master_axis_;
+    Algorithm::InterpolatorTime<double> rear_master_axis_;
     // 插值规划器插值类型
-    Algorithm::Interpolator::Type interpolator_type_ = Algorithm::Interpolator::Type::kPolynomial;
+    Algorithm::InterpolatorType interpolator_type_ = Algorithm::InterpolatorType::kPolynomial;
 
     // 交叉耦合: 两组互相独立, 各自只在组内求平均与补偿
     Algorithm::CrossCouple<kGroupMotorNum> cross_couple_front_;
@@ -249,6 +250,10 @@ protected:
     // 交叉耦合控制开关
     bool cross_couple_enable_ = true;
 
+    // 记录真正的时间
+    uint32_t prev_time_us_ = 0;
+    uint32_t delta_time_us_ = 1;
+
     void LimitOutput();
 
     void FiniteStateMachine();
@@ -279,7 +284,7 @@ public:
     LegInteract& operator=(const LegInteract&) = delete;
 
     void Init(float average_speed, const Homing& homing,
-        Algorithm::Interpolator::Type interpolator_type = Algorithm::Interpolator::Type::kPolynomial,
+        Algorithm::InterpolatorType interpolator_type = Algorithm::InterpolatorType::kPolynomial,
         float cross_couple_kp = 40);
 
     // 上位机掉线保护: 失能后保持最后一帧目标, 不再接受新指令
@@ -298,9 +303,6 @@ protected:
     LegRx rx_buffer_{};
     // 上位机链路使能状态
     LegStatus enable_status_ = LegStatus::kDisable;
-
-    uint32_t delta_time_us_ = 0;
-    uint32_t prev_time_us_ = 0;
 
     void UsbRegister();
     void UsbSetTarget();

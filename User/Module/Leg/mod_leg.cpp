@@ -12,11 +12,11 @@
 #include "Communication_Interface.hpp"
 #include "mid_config.h"
 
+// 微秒转秒进率
+#define US_TO_S     (1E-6)
+
 namespace
 {
-
-// 控制周期
-constexpr float kControlPeriod = 0.001F;
 
 // 平均速度下限 (EPSILON)
 constexpr float kMinAverageSpeed = 0.01F;
@@ -51,6 +51,9 @@ Leg::Leg(const std::array<Device::MotorDjiC620*, kMotorNum>& motors,
     motor_group_.rf = motors[1];
     motor_group_.lr = motors[2];
     motor_group_.rr = motors[3];
+
+    // 获取当前时间戳
+    prev_time_us_ = Device::DwtGetCurrentTimeUs();
 }
 
 Leg::Leg(const MotorGroup& motor_group, const Mechanical& mechanical)
@@ -67,7 +70,7 @@ Leg::Leg(const MotorGroup& motor_group, const Mechanical& mechanical)
  *
  */
 void Leg::Init(float average_speed, const Homing& homing,
-    Algorithm::Interpolator::Type interpolator_type,
+    Algorithm::InterpolatorType interpolator_type,
     float cross_couple_kp)
 {
     // 速度只接受正数, 非正数统一退回下限
@@ -298,8 +301,8 @@ void Leg::ResetMotion()
     prev_target_.rear = -1.0f;
     new_target_flag_ = true;
 
-    front_master_axis_.Reset(0.0f, 0.0f, 1, interpolator_type_);
-    rear_master_axis_.Reset(0.0f, 0.0f, 1, interpolator_type_);
+    front_master_axis_.Reset(0.0f, 0.0f, 0.0f, interpolator_type_);
+    rear_master_axis_.Reset(0.0f, 0.0f, 0.0f, interpolator_type_);
 
     output_ = {};
 }
@@ -342,15 +345,18 @@ void Leg::NewTargetHandler()
     // 标志已消费, 避免同一目标重复规划
     new_target_flag_ = false;
 
+    // 速度限幅
     if (average_speed_ < kMinAverageSpeed) average_speed_ = kMinAverageSpeed;
+
+    // 记录时间戳
+    prev_time_us_ = Device::DwtGetCurrentTimeUs();
 
     // 前组独立规划
     if (target_.front != prev_target_.front)
     {
-        // 总步数 = 行程 / 每 tick 的行程
-        uint32_t total_step = std::ceil(std::abs(now_height_.front - target_.front) /
-            (average_speed_ * kControlPeriod));
-        front_master_axis_.Reset(now_height_.front, target_.front, total_step, interpolator_type_);
+        // 总时长 = 行程 / 平均速度
+        const double duration = std::abs(now_height_.front - target_.front) / average_speed_;
+        front_master_axis_.Reset(now_height_.front, target_.front, duration, interpolator_type_);
 
         prev_target_.front = target_.front;
     }
@@ -358,9 +364,9 @@ void Leg::NewTargetHandler()
     // 后组独立规划
     if (target_.rear != prev_target_.rear)
     {
-        uint32_t total_step = std::ceil(std::abs(now_height_.rear - target_.rear) /
-            (average_speed_ * kControlPeriod));
-        rear_master_axis_.Reset(now_height_.rear, target_.rear, total_step, interpolator_type_);
+        // 总时长 = 行程 / 平均速度
+        const double duration = std::abs(now_height_.rear - target_.rear) / average_speed_;
+        rear_master_axis_.Reset(now_height_.rear, target_.rear, duration, interpolator_type_);
 
         prev_target_.rear = target_.rear;
     }
@@ -368,16 +374,24 @@ void Leg::NewTargetHandler()
 
 void Leg::CalculateOutput()
 {
+    // 计算实际时间差
+    uint32_t curr_time_us = Device::DwtGetCurrentTimeUs();
+    delta_time_us_ = curr_time_us - prev_time_us_;
+    // 防止除以零
+    if (delta_time_us_ == 0) delta_time_us_ = 1;
+    // 用double保证精度
+    double delta_time_s = static_cast<double>(delta_time_us_) * US_TO_S;
+
     // 两组虚拟主轴各自更新
-    front_master_axis_.Update();
-    rear_master_axis_.Update();
+    front_master_axis_.Update(delta_time_s);
+    rear_master_axis_.Update(delta_time_s);
 
     const float front_pos = front_master_axis_.GetNow();
     // 相邻两次输出之差 / 控制周期 即本组高度速度 (单位: m/s)
-    const float front_speed = (front_pos - front_master_axis_.GetPrev()) / kControlPeriod;
+    const float front_speed = static_cast<double>(front_pos - front_master_axis_.GetPrev()) / delta_time_s;
 
     const float rear_pos = rear_master_axis_.GetNow();
-    const float rear_speed = (rear_pos - rear_master_axis_.GetPrev()) / kControlPeriod;
+    const float rear_speed = static_cast<double>(rear_pos - rear_master_axis_.GetPrev()) / delta_time_s;
 
     for (uint32_t i = 0; i < kGroupMotorNum; i++)
     {
@@ -417,6 +431,9 @@ void Leg::CalculateOutput()
                 cross_couple_rear_.GetOutput()[i - kGroupMotorNum] * ratio;
         }
     }
+
+    // 记录时间
+    prev_time_us_ = curr_time_us;
 }
 
 // 参数合法化
@@ -535,7 +552,7 @@ bool Leg::IsMasterAxisDone() const
 }
 
 void LegInteract::Init(float average_speed, const Homing& homing,
-        Algorithm::Interpolator::Type interpolator_type,
+        Algorithm::InterpolatorType interpolator_type,
         float cross_couple_kp)
 {
     Leg::Init(average_speed, homing, interpolator_type, cross_couple_kp);
@@ -545,12 +562,9 @@ void LegInteract::Init(float average_speed, const Homing& homing,
 
 void LegInteract::TimCalculatePeriodElapsedCallback()
 {
-    uint32_t now = Device::DwtGetCurrentTimeUs();
-    delta_time_us_ = now - prev_time_us_;
     UsbSetTarget();
     Leg::TimCalculatePeriodElapsedCallback();
     UsbFeedback();
-    prev_time_us_ = now;
 }
 
 void LegInteract::UsbRegister()
@@ -570,6 +584,9 @@ void LegInteract::UsbSetTarget()
         // 上位机直接下发腿高 (m), 向上为正; 组内两条腿取平均作为本组目标
         SetTarget(0.5f * (tx_buffer_.position[0] + tx_buffer_.position[1]),
                   0.5f * (tx_buffer_.position[2] + tx_buffer_.position[3]));
+
+        // // 设置速度
+        // SetAverageSpeed(tx_buffer_.speed);
     }
 }
 
@@ -593,11 +610,6 @@ void LegInteract::UsbFeedback()
     }
     rx_buffer_.front_completion_flag = IsFrontMasterAxisDone();
     rx_buffer_.rear_completion_flag = IsRearMasterAxisDone();
-}
-
-void test()
-{
-    
 }
 
 } // namespace Module
