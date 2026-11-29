@@ -171,6 +171,11 @@ private:
     // 防重入：正在执行时拒绝新 goal
     std::atomic<bool> busy_{false};
 
+    // 到位判定：以 completion 为主；位置/速度阈值放宽，只用来挡住切状态瞬间
+    // 读到的上一段动作 completion=1（此时位置误差是整段行程，远大于阈值）
+    const float velocity_approach_threshold_ = 0.02f;
+    const float distance_approach_threshold_ = 0.02f;
+
     // 每个状态的目标位置，按 LegStatus 索引
     const float approach_target_[static_cast<size_t>(LegStatus::kCount)][kLegCount] = {
         {0.0f, 0.0f, 0.0f, 0.0f}, // Init

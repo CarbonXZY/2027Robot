@@ -346,30 +346,27 @@ void LegController::MoveToPosition()
 }
 
 /**
- * @brief 当前状态要动的腿是否到位：直接读下位机回传的 completion 标志
+ * @brief 四条腿是否都到位：completion、速度、位置误差三个条件取与
+ * @note  是否到位以 completion 为主；位置/速度阈值只用于挡住"刚切状态时读到的
+ *        上一段动作 completion=1"——此时 target_position_ 已是新目标，而
+ *        now_position_ 还是旧位置，误差是整段行程，远大于阈值。
  *
- * @return true 到位
- * @return false 还没到
+ * @return true 都到位
+ * @return false 还有腿没到
  */
 bool LegController::IsActionFinished()
 {
-    // 前两条腿（0/1）共享 front 标志，后两条（2/3）共享 back 标志，各取一个即可
-    const bool front_done = completion_[0] > 0.5;
-    const bool back_done  = completion_[2] > 0.5;
-
-    // 只判断本状态实际要动的那组腿，避免另一组残留的旧标志误判
-    switch (fsm_leg_.GetNowStatusSerial())
+    for (size_t i = 0; i < joint_names_.size(); ++i)
     {
-    case static_cast<uint8_t>(LegStatus::kLift_Front):
-        return front_done;
-    case static_cast<uint8_t>(LegStatus::kLift_Back):
-        return back_done;
-    case static_cast<uint8_t>(LegStatus::kInit):
-    case static_cast<uint8_t>(LegStatus::kLift_All):
-        return front_done && back_done;
-    default:
-        return true;
+        if (completion_[i] < 0.5 ||
+            std::abs(now_velocity_[i]) >= velocity_approach_threshold_ ||
+            std::abs(now_position_[i] - target_position_[i]) >= distance_approach_threshold_)
+        {
+            return false;
+        }
     }
+
+    return true;
 }
 
 /**
