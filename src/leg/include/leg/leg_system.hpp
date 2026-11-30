@@ -179,9 +179,9 @@ private:
     // 每个状态的目标位置，按 LegStatus 索引
     const float approach_target_[static_cast<size_t>(LegStatus::kCount)][kLegCount] = {
         {0.0f, 0.0f, 0.0f, 0.0f}, // Init
-        {0.2f, 0.2f, 0.0f, 0.0f}, // Lift_Front
-        {0.0f, 0.0f, 0.2f, 0.2f}, // Lift_Back
-        {0.2f, 0.2f, 0.2f, 0.2f}, // Lift_All
+        {0.3f, 0.3f, 0.0f, 0.0f}, // Lift_Front
+        {0.0f, 0.0f, 0.3f, 0.3f}, // Lift_Back
+        {0.3f, 0.3f, 0.3f, 0.3f}, // Lift_All
     };
 
     // 按当前状态把目标位置刷进 target_position_
