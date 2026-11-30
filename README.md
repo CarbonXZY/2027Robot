@@ -56,7 +56,7 @@ R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ro
 |----|------|------|------|------|
 | 1 | 双向 | 底盘 | `ChassisTx` 4 轮目标速度 / `ChassisRx` 4 轮速度+位置 | tx 16 / rx 32 |
 | 2 | 双向 | 地块 | `EarthBlockTx` 导轨目标+气泵目标 / `EarthBlockRx` 电机反馈+气泵状态 | tx 6 / rx 10 |
-| 3 | 双向 | 腿 | `LegTx` 4 腿目标位置 / `LegRx` 4 腿速度+位置 | tx 16 / rx 32 |
+| 3 | 双向 | 腿 | `LegTx` 4 腿目标位置+平均速度 / `LegRx` 4 腿速度+位置 | tx 20 / rx 32 |
 | 4 | 双向 | 天空方块 | `SkyBlockTx` 大臂/小臂/腕/夹爪目标 / `SkyBlockRx` 三路电机反馈 | tx 16 / rx 24 |
 | 5 | 仅收 | 遥控 | `TelecontrolRx` 摇杆/开关/链路状态 | rx 29 |
 
