@@ -1,7 +1,8 @@
 <?xml version="1.0"?>
 <!--
-  整机 URDF：公共体 / 底盘 / 腿，按模块分区。
-  两处 <ros2_control> 各自独立，各对应下位机的一帧，id 见块内 <param>。
+  整机 URDF：公共体 / 底盘 / 腿 / 地块 / 光电开关，按模块分区。
+  每个 <ros2_control> 相互独立，各对应下位机的一帧，id 见
+  shared_package/Middleware/mid_config.h 的 CommFrameId。
 -->
 <robot name="robot">
 
@@ -200,26 +201,17 @@
     </joint>
   </ros2_control>
 
-  <ros2_control name="TelecontrolSystem" type="sensor">
+  <!-- ========== 光电开关 Photoelectric：4 路 0/1 ========== -->
+  <ros2_control name="PhotoelectricSystem" type="sensor">
     <hardware>
-      <plugin>telecontrol/TelecontrolSystem</plugin>
+      <plugin>photoelectric/PhotoelectricSystem</plugin>
     </hardware>
 
-    <sensor name="rc">
-      <state_interface name="right_x"/>
-      <state_interface name="right_y"/>
-      <state_interface name="left_x"/>
-      <state_interface name="left_y"/>
-      <state_interface name="s1"/>
-      <state_interface name="sa"/>
-      <state_interface name="sb"/>
-      <state_interface name="sc"/>
-      <state_interface name="sd"/>
-      <state_interface name="se"/>
-      <state_interface name="rssi"/>
-      <state_interface name="link_quality"/>
-      <state_interface name="snr"/>
-      <state_interface name="failsafe"/>
+    <sensor name="photoelectric">
+      <state_interface name="sw0"/>
+      <state_interface name="sw1"/>
+      <state_interface name="sw2"/>
+      <state_interface name="sw3"/>
     </sensor>
   </ros2_control>
 </robot>
