@@ -13,7 +13,7 @@
  * 分工照 R1：Chariot 只提供几个回调，周期分频（mod）写在这里。
  * TIM5 已经配成 1ms（PSC 240-1，ARR 1000-1，240MHz），所以 mod 就是乘数：
  *   1ms    控制 + CAN 发送 + USB 上行
- *   100ms  电机自身掉线检测 + 遥控接收机掉线检测
+ *   100ms  电机自身掉线检测
  *   100ms  上位机存活窗口
  * 判活窗口取 100ms 而不是贴着上位机的 10ms（100Hz）：窗口跟发送周期一般大
  * 就会相位打拍，偶发一个窗口整好一个包都不落，误判掉线。
@@ -25,7 +25,6 @@
 #include "Communication_Interface.hpp"
 #include "drv_can.h"
 #include "drv_tim.h"
-#include "drv_uart.h"
 #include "drv_usb.h"
 #include "dvc_dwt.h"
 #include "dvc_motor_instances.h"
@@ -59,12 +58,6 @@ void UsbRxCallback(uint8_t *data, uint16_t length)
 int64_t UsbSendCallback(uint8_t *data, size_t length)
 {
     return Driver::UsbTransmitAsync(data, static_cast<uint16_t>(length)) == Driver::USB_Status::kOk ? static_cast<int64_t>(length) : -1;
-}
-
-// 接收机（CRSF）串口收到一包就进来，转发给战车层
-void CrsfUart7Callback(uint8_t *data, uint16_t length)
-{
-    g_chariot.CrsfRxCallback(data, length);
 }
 
 // CAN1 上 8 台 DJI 电机的反馈帧：0x201~0x204 腿关节，0x205~0x208 底盘轮
@@ -179,9 +172,6 @@ void TaskInit()
 
     // Task::g_chariot.Init();
     Task::g_gripper.Init();
-
-    // 绑定 CRSF 串口回调
-    UART_Init(&huart7, Task::CrsfUart7Callback, 64);
 
     // 电机对象先绑好再开 CAN 中断：反过来的话，FdcanInit 激活 RX 中断的瞬间
     // 电调正推反馈，回调里 manage_object 还是空指针

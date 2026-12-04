@@ -7,7 +7,7 @@
  * 分工照 R1：Chariot 只提供几个回调，周期分频（mod）写在这里。
  * TIM5 已经配成 1ms（PSC 240-1，ARR 1000-1，240MHz），所以 mod 就是乘数：
  *   1ms    控制 + CAN 发送 + USB 上行
- *   100ms  电机自身掉线检测 + 遥控接收机掉线检测
+ *   100ms  电机自身掉线检测
  *   100ms  上位机存活窗口
  * 判活窗口取 100ms 而不是贴着上位机的 10ms（100Hz）：窗口跟发送周期一般大
  * 就会相位打拍，偶发一个窗口整好一个包都不落，误判掉线。
@@ -20,7 +20,6 @@
 #include "drv_bsp.h"
 #include "drv_can.h"
 #include "drv_tim.h"
-#include "drv_uart.h"
 #include "drv_usb.h"
 #include "dvc_dwt.h"
 #include "dvc_motor_instances.h"
@@ -53,12 +52,6 @@ void UsbRxCallback(uint8_t *data, uint16_t length)
 int64_t UsbSendCallback(uint8_t *data, size_t length)
 {
     return Driver::UsbTransmitAsync(data, static_cast<uint16_t>(length)) == Driver::USB_Status::kOk ? static_cast<int64_t>(length) : -1;
-}
-
-// 接收机（CRSF）串口收到一包就进来，转发给战车层
-void CrsfUart7Callback(uint8_t *data, uint16_t length)
-{
-    g_chariot.CrsfRxCallback(data, length);
 }
 
 // CAN1 上 8 台 DJI 电机的反馈帧：0x201~0x204 腿关节，0x205~0x208 底盘轮
@@ -121,9 +114,9 @@ void Tim1msCallback()
 
     g_chariot.TimCalculatePeriodElapsedCallback();
 
-    // 入队分频到 100Hz：一包 64 字节装不下腿+底盘+遥控三帧，Send() 内部会拆成
-    // 3 包；USB 每 ms 只抽 1 包（1000Hz），若每 ms 都入队就是 3000 包/s 灌进来，
-    // 环里恒满，排在最后的遥控帧永远被丢。压到 100Hz 后入队 300 包/s << 1000 包/s。
+    // 入队分频到 100Hz：一包 64 字节装不下腿+底盘+地块+天块四帧，Send() 内部会拆成
+    // 2 包；USB 每 ms 只抽 1 包（1000Hz），若每 ms 都入队就是 2000 包/s 灌进来，
+    // 环里恒满，排在后面的帧永远被丢。压到 100Hz 后入队 200 包/s << 1000 包/s。
     if (++g_usb_send_mod >= 10)
     {
         g_usb_send_mod = 0;
@@ -152,7 +145,7 @@ void Tim1msCallback()
 
 void TaskInit()
 {
-    // 板级上电：打开 DC5(5V) 给 CRSF 接收机供电，两路 DC24 保持关闭
+    // 板级上电：打开 DC5(5V)，两路 DC24 保持关闭
     Driver::BspInit(Driver::kDc24LOff | Driver::kDc24ROff | Driver::kDc5On, 0.0f, 0.0f);
 
     // 驱动层初始化：使能 DWT 周期计数器（堵转消抖等计时靠它）
@@ -164,9 +157,6 @@ void TaskInit()
     Middleware::g_usb_communication_interface.Init(Task::UsbSendCallback);
 
     Task::g_chariot.Init();
-
-    // 绑定 CRSF 串口回调
-    Driver::UartInit(&huart7, Task::CrsfUart7Callback, 64);
 
     // 电机对象先绑好再开 CAN 中断：反过来的话，FdcanInit 激活 RX 中断的瞬间
     // 电调正推反馈，回调里 manage_object 还是空指针

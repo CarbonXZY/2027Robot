@@ -87,6 +87,12 @@ file(GLOB_RECURSE USER_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/User/Task/*.c
 )
 
+# 遥控器代码保留，但当前不参与编译（停用；见 mid_config.h 的 kTelecontrol）。
+# 恢复时删掉下面两行过滤，把 User/Module/Telecontrol 加回 include 目录，
+# 并在 mid_config.h 加回 kTelecontrol、恢复 Chariot/task 里的遥控接线。
+list(FILTER USER_SOURCES EXCLUDE REGEX "/User/Module/Telecontrol/")
+list(FILTER USER_SOURCES EXCLUDE REGEX "/User/Device/dvc_crsf\\.cpp$")
+
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${USER_SOURCES}
     User/Module/Leg/mod_leg.cpp
@@ -102,7 +108,6 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/User/Module/Gripper
     ${CMAKE_SOURCE_DIR}/User/Module/Earth_Block
     ${CMAKE_SOURCE_DIR}/User/Module/Sky_Block
-    ${CMAKE_SOURCE_DIR}/User/Module/Telecontrol
     ${CMAKE_SOURCE_DIR}/User/Device
     ${CMAKE_SOURCE_DIR}/User/Driver
     ${CMAKE_SOURCE_DIR}/User/Interaction

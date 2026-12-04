@@ -71,7 +71,7 @@ void Chariot::Init()
     // 电机控制模式与 PID 参数在设备层统一写入
     Device::g_motor.Init();
 
-    // 各模块按通信帧 id 顺序注册: 1 底盘 → 2 Earth Block → 3 腿 → 4 Sky Block → 5 遥控。
+    // 各模块按通信帧 id 顺序注册: 1 底盘 → 2 Earth Block → 3 腿 → 4 Sky Block。
     // 中间件按注册顺序打包，id 3/4 两帧合计 64B，正好落在同一个 USB 包里。
 
     // id=1 的底盘帧在 chassis_.Init() 里注册
@@ -92,10 +92,6 @@ void Chariot::Init()
 
     // Sky Block：绑定舵机 PWM，注册 id=4 的通信帧；电机对象已由 Device::g_motor 初始化
     sky_block_.Init(kSkyBlockHardware);
-
-    // id=5 的遥控帧在 telecontrol_.Init() 里注册
-    Module::Telecontrol::Parameters telecontrol_param;
-    telecontrol_.Init(telecontrol_param);
 }
 
 void Chariot::McuRxCallback(uint8_t *data, uint16_t length)
@@ -104,11 +100,6 @@ void Chariot::McuRxCallback(uint8_t *data, uint16_t length)
     alive_flag_ += 1;
 
     Middleware::g_usb_communication_interface.RxRptlCallback(data, length);
-}
-
-void Chariot::CrsfRxCallback(uint8_t *data, uint16_t length)
-{
-    telecontrol_.UartRxCallback(data, length);
 }
 
 void Chariot::TimCalculatePeriodElapsedCallback()
@@ -123,8 +114,6 @@ void Chariot::TimCalculatePeriodElapsedCallback()
 
     chassis_.TimCalculatePeriodElapsedCallback();
 
-    telecontrol_.TimCalculatePeriodElapsedCallback();
-
     // Earth Block：通信目标 → 状态机 → 上行反馈
     earth_block_.TimCalculate1msCallback();
 
@@ -133,8 +122,6 @@ void Chariot::TimCalculatePeriodElapsedCallback()
 
 void Chariot::Tim100msAlivePeriodElapsedCallback()
 {
-    telecontrol_.Tim100msAlivePeriodElapsedCallback();
-
     leg_.Tim100msAlivePeriodElapsedCallback();
 
     earth_block_.TimAlive100msCallback();
