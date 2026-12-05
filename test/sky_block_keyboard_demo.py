@@ -12,7 +12,7 @@
 说明：
 - 一条指令会阻塞到 action 返回 result（或等待超时）后才重新询问，
   避免动作执行中重复下发。
-- 服务端在动作执行期间会拒绝新 goal，状态不匹配时也会拒绝。
+- 服务端在动作执行期间会拒绝新 goal。
 """
 import threading
 
@@ -24,19 +24,39 @@ from sky_block_msgs.action import Command
 
 ACTION_NAME = "/sky_block/command"
 
-PICKUP = 0
-PLACE = 1
-HOME = 2
-ACTION_NAMES = {PICKUP: "PICKUP", PLACE: "PLACE", HOME: "HOME"}
+INIT = 0
+GUARD_BALL = 1
+GRIP_BALL = 2
+LIFT_BALL = 3
+PREPARE_SKY = 4
+GRIP_SKY = 5
+LIFT_SKY = 6
+RELEASE_SKY = 7
+
+ACTION_NAMES = {
+    INIT: "INIT",
+    GUARD_BALL: "GUARD_BALL",
+    GRIP_BALL: "GRIP_BALL",
+    LIFT_BALL: "LIFT_BALL",
+    PREPARE_SKY: "PREPARE_SKY",
+    GRIP_SKY: "GRIP_SKY",
+    LIFT_SKY: "LIFT_SKY",
+    RELEASE_SKY: "RELEASE_SKY",
+}
 
 # 等 result 的上限，比控制器的 command_timeout(20s) 略长
 RESULT_TIMEOUT = 25.0
 
 # 指令编号 -> 动作常量
 COMMANDS = {
-    "1": PICKUP,
-    "2": PLACE,
-    "3": HOME,
+    "1": INIT,
+    "2": GUARD_BALL,
+    "3": GRIP_BALL,
+    "4": LIFT_BALL,
+    "5": PREPARE_SKY,
+    "6": GRIP_SKY,
+    "7": LIFT_SKY,
+    "8": RELEASE_SKY,
 }
 
 QUIT_COMMAND = "0"
@@ -44,19 +64,17 @@ QUIT_COMMAND = "0"
 # 菜单里的目标值必须与 src/sky_block/include/sky_block/sky_block_system.hpp
 # 中的 big_arm_target_ / small_arm_target_ / wrist_target_ / gripper_target_ 保持一致。
 MENU = """
-支持的指令（顺序：大臂mm / 小臂deg / 腕0~1 / 夹爪mm，0=夹紧，60=张开）：
-  1) pickup  取块：接近 -> 夹紧 -> 抬离
-       kPickApproach  120 /  40 / 0.5 / 60
-       kPickClose     120 /  40 / 0.5 / 0
-       kPickLift      260 /  70 / 0.5 / 0
-  2) place   放块（需先处于 kPickLift）：放置接近 -> 松开 -> 抬离
-       kPlaceApproach 180 / -20 / 0.5 / 0
-       kPlaceOpen     180 / -20 / 0.5 / 60
-       kPlaceRetract  260 /  70 / 0.5 / 60
-  3) home    回收纳位（任意空闲状态 -> kInit）
-       kInit           30 /  10 / 0.5 / 0
-  0) quit    退出
-注意：以上为当前占位目标值，实机示教后需同步更新头文件与本菜单。
+支持的指令（顺序：大臂mm / 小臂deg / 舵机0~1 / 夹爪mm，0=张开）：
+  1) INIT         收纳            0 / 90 / 0.5 / 0
+  2) GUARD_BALL   护球          340 /  0 / 0.5 / 0
+  3) GRIP_BALL    夹球          340 /  0 / 0.5 / 35
+  4) LIFT_BALL    抬球          340 / 45 / 0.5 / 35
+  5) PREPARE_SKY  预备夹天空      0 /  0 / 0.5 / 0
+  6) GRIP_SKY     夹天空          0 /  0 / 0.5 / 15
+  7) LIFT_SKY     抬天空        340 /  0 / 0.5 / 15
+  8) RELEASE_SKY  放天空        340 /  0 / 0.5 / 0
+  0) quit         退出
+注意：目标值需与 sky_block_system.hpp 的四个目标数组保持一致。
 """
 
 

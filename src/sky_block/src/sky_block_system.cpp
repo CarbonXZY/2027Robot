@@ -224,7 +224,6 @@ controller_interface::CallbackReturn SkyBlockController::on_init()
     fsm_.controller_ = this;
     fsm_.Init(static_cast<uint8_t>(SkyBlockStatus::kCount),
               static_cast<uint8_t>(SkyBlockStatus::kInit));
-    current_status_.store(fsm_.GetNowStatusSerial());
 
     // 初始目标与收纳位一致，第一拍不会因为目标从 0 跳变而多走一段
     target_big_arm_mm_ = big_arm_target_[static_cast<size_t>(SkyBlockStatus::kInit)];
@@ -325,7 +324,6 @@ controller_interface::return_type SkyBlockController::update(const rclcpp::Time 
     now_gripper_mmps_ = state_interfaces_[7].get_value();
 
     fsm_.TimStatusPeriodElapsedCallback();
-    current_status_.store(fsm_.GetNowStatusSerial());
 
     command_interfaces_[0].set_value(target_big_arm_mm_);
     command_interfaces_[1].set_value(target_small_arm_deg_);
@@ -371,29 +369,28 @@ void SkyBlockController::ApplyTargets(uint8_t status)
 }
 
 /**
- * @brief 指定状态是否四轴全部到位
+ * @brief 指定状态是否四轴到达目标
  *
- * kInit/kPickLift/kPlaceApproach/kPlaceRetract 不判夹爪：kInit 的夹爪目标为夹紧，
- * 若此时手里有块则永远到不了闭合位，判了会让 HOME 必然超时。
+ * kGripBall/kGripSky 夹住物体时位置到不了目标，只用时间判定；
+ * 其余状态下夹爪张开到位按位置判定。
  */
 bool SkyBlockController::IsStateArrived(uint8_t status)
 {
     switch (static_cast<SkyBlockStatus>(status))
     {
     case SkyBlockStatus::kInit:
-    case SkyBlockStatus::kPickLift:
-    case SkyBlockStatus::kPlaceApproach:
-    case SkyBlockStatus::kPlaceRetract:
-        return BigArmArrived() && SmallArmArrived() && WristSettled();
-
-    case SkyBlockStatus::kPickApproach:
+    case SkyBlockStatus::kGuardBall:
+    case SkyBlockStatus::kPrepareSky:
+    case SkyBlockStatus::kReleaseSky:
         return BigArmArrived() && SmallArmArrived() && GripperOpenArrived() && WristSettled();
 
-    case SkyBlockStatus::kPickClose:
+    case SkyBlockStatus::kGripBall:
+    case SkyBlockStatus::kGripSky:
         return GripperCloseSettled() && WristSettled();
 
-    case SkyBlockStatus::kPlaceOpen:
-        return GripperOpenArrived() && WristSettled();
+    case SkyBlockStatus::kLiftBall:
+    case SkyBlockStatus::kLiftSky:
+        return BigArmArrived() && SmallArmArrived() && WristSettled();
 
     default:
         return false;
@@ -501,10 +498,10 @@ void SkyBlockController::FinishAction()
 }
 
 /**
- * @brief goal 回调：校验起始状态 + 防重入，立刻返回
+ * @brief goal 回调：校验动作编号 + 防重入，立刻返回
  *
- * HOME 只接受空闲状态；动作执行期间 busy_ 为真，新的 goal 一律拒绝。
- * 动作超时后 busy_ 释放，此时发 HOME 可以把卡住的机构拉回收纳位。
+ * 当前每个动作只走一步，不限制起始状态；
+ * 动作执行期间 busy_ 为真，新的 goal 一律拒绝。
  */
 rclcpp_action::GoalResponse SkyBlockController::HandleGoal(
     const rclcpp_action::GoalUUID &,
@@ -514,25 +511,6 @@ rclcpp_action::GoalResponse SkyBlockController::HandleGoal(
     {
         RCLCPP_WARN(rclcpp::get_logger("SkyBlockController"),
                     "收到非法天空方块 Action 状态 %u", goal->status);
-        return rclcpp_action::GoalResponse::REJECT;
-    }
-
-    const uint8_t now_status = current_status_.load();
-    const bool is_pickup = goal->status == static_cast<uint8_t>(SkyBlockAction::kPickup);
-    const bool is_place = goal->status == static_cast<uint8_t>(SkyBlockAction::kPlace);
-    const bool is_home = goal->status == static_cast<uint8_t>(SkyBlockAction::kHome);
-
-    const bool start_allowed =
-        (is_pickup && (now_status == static_cast<uint8_t>(SkyBlockStatus::kInit) ||
-                       now_status == static_cast<uint8_t>(SkyBlockStatus::kPlaceRetract))) ||
-        (is_place && now_status == static_cast<uint8_t>(SkyBlockStatus::kPickLift)) ||
-        is_home;
-
-    if (!start_allowed)
-    {
-        RCLCPP_WARN(rclcpp::get_logger("SkyBlockController"),
-                    "天空方块 Action 与当前状态不匹配：action=%u, state=%u",
-                    goal->status, now_status);
         return rclcpp_action::GoalResponse::REJECT;
     }
 
@@ -616,6 +594,8 @@ void SkyBlockController::MonitorGoal(const std::shared_ptr<CommandGoalHandle> go
 
 /**
  * @brief 状态机周期回调，节奏由 launch 的 update_rate 决定（100Hz）
+ *
+ * 按 kActionPlan 表推进：每个动作对应一段状态序列，当前每个动作只有一步。
  */
 void SkyBlockFsm::TimStatusPeriodElapsedCallback()
 {
@@ -626,105 +606,45 @@ void SkyBlockFsm::TimStatusPeriodElapsedCallback()
         return;
     }
 
-    const uint8_t action = controller_->action_status_.load();
+    controller_->ApplyTargets(now_status_serial_);
 
-    // HOME 只在空闲时被接受：任意状态直接切回收纳位
-    if (action == static_cast<uint8_t>(SkyBlockAction::kHome) &&
-        now_status_serial_ != static_cast<uint8_t>(SkyBlockStatus::kInit))
+    const uint8_t action = controller_->action_status_.load();
+    if (action == static_cast<uint8_t>(SkyBlockAction::kCount))
     {
-        SetStatus(static_cast<uint8_t>(SkyBlockStatus::kInit));
+        // 没有待执行动作：复位序列，保持当前状态的目标
+        running_action_ = static_cast<uint8_t>(SkyBlockAction::kCount);
         return;
     }
 
-    controller_->ApplyTargets(now_status_serial_);
+    // 新动作：从序列第一步开始
+    if (action != running_action_)
+    {
+        running_action_ = action;
+        plan_index_ = 0;
+        SetStatus(SkyBlockController::kActionPlan[action][0]);
+        return;
+    }
 
-    switch (static_cast<SkyBlockStatus>(now_status_serial_))
+    // 当前步还没到：继续驱动
+    if (now_status_serial_ != SkyBlockController::kActionPlan[action][plan_index_])
     {
-    case SkyBlockStatus::kInit:
-    {
-        if (controller_->IsStateArrived(now_status_serial_))
-        {
-            if (action == static_cast<uint8_t>(SkyBlockAction::kPickup))
-            {
-                SetStatus(static_cast<uint8_t>(SkyBlockStatus::kPickApproach));
-            }
-            else if (action == static_cast<uint8_t>(SkyBlockAction::kHome))
-            {
-                controller_->FinishAction();
-            }
-        }
-        break;
+        SetStatus(SkyBlockController::kActionPlan[action][plan_index_]);
+        return;
     }
-    case SkyBlockStatus::kPickApproach:
+
+    // 当前步到位：推进到下一步，走完则结束动作
+    if (controller_->IsStateArrived(now_status_serial_))
     {
-        if (action == static_cast<uint8_t>(SkyBlockAction::kPickup) &&
-            controller_->IsStateArrived(now_status_serial_))
+        ++plan_index_;
+        if (plan_index_ >= SkyBlockController::kActionPlanLength[action])
         {
-            SetStatus(static_cast<uint8_t>(SkyBlockStatus::kPickClose));
+            running_action_ = static_cast<uint8_t>(SkyBlockAction::kCount);
+            controller_->FinishAction();
         }
-        break;
-    }
-    case SkyBlockStatus::kPickClose:
-    {
-        // 夹紧顶住方块，位置到不了目标，只用时间判定
-        if (action == static_cast<uint8_t>(SkyBlockAction::kPickup) &&
-            controller_->IsStateArrived(now_status_serial_))
+        else
         {
-            SetStatus(static_cast<uint8_t>(SkyBlockStatus::kPickLift));
+            SetStatus(SkyBlockController::kActionPlan[action][plan_index_]);
         }
-        break;
-    }
-    case SkyBlockStatus::kPickLift:
-    {
-        if (controller_->IsStateArrived(now_status_serial_))
-        {
-            if (action == static_cast<uint8_t>(SkyBlockAction::kPickup))
-            {
-                controller_->FinishAction();
-            }
-            else if (action == static_cast<uint8_t>(SkyBlockAction::kPlace))
-            {
-                SetStatus(static_cast<uint8_t>(SkyBlockStatus::kPlaceApproach));
-            }
-        }
-        break;
-    }
-    case SkyBlockStatus::kPlaceApproach:
-    {
-        if (action == static_cast<uint8_t>(SkyBlockAction::kPlace) &&
-            controller_->IsStateArrived(now_status_serial_))
-        {
-            SetStatus(static_cast<uint8_t>(SkyBlockStatus::kPlaceOpen));
-        }
-        break;
-    }
-    case SkyBlockStatus::kPlaceOpen:
-    {
-        if (action == static_cast<uint8_t>(SkyBlockAction::kPlace) &&
-            controller_->IsStateArrived(now_status_serial_))
-        {
-            SetStatus(static_cast<uint8_t>(SkyBlockStatus::kPlaceRetract));
-        }
-        break;
-    }
-    case SkyBlockStatus::kPlaceRetract:
-    {
-        if (controller_->IsStateArrived(now_status_serial_))
-        {
-            if (action == static_cast<uint8_t>(SkyBlockAction::kPlace))
-            {
-                controller_->FinishAction();
-            }
-            else if (action == static_cast<uint8_t>(SkyBlockAction::kPickup))
-            {
-                // 空手状态下可以直接开始下一次取块
-                SetStatus(static_cast<uint8_t>(SkyBlockStatus::kPickApproach));
-            }
-        }
-        break;
-    }
-    default:
-        break;
     }
 }
 

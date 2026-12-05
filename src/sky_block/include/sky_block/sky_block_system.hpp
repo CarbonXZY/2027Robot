@@ -130,28 +130,36 @@ private:
 /**
  * @brief 天空方块状态机的内部状态
  *
- * 每个状态对应一组四轴目标；动作由若干状态串联而成。
+ * 每个状态对应一组四轴目标。
  */
 enum class SkyBlockStatus : uint8_t
 {
-    kInit = 0,       ///< 收纳/安全位
-    kPickApproach,   ///< 取块：移动到抓取姿态，夹爪张开
-    kPickClose,      ///< 取块：夹爪夹紧
-    kPickLift,       ///< 取块：抬离，动作完成后停在这里（持有中）
-    kPlaceApproach,  ///< 放块：移动到放置姿态，保持夹紧
-    kPlaceOpen,      ///< 放块：夹爪松开
-    kPlaceRetract,   ///< 放块：抬离，动作完成后停在这里（空手）
+    kInit = 0,       ///< 收纳
+    kGuardBall,      ///< 护球
+    kGripBall,       ///< 夹球
+    kLiftBall,       ///< 抬球
+    kPrepareSky,     ///< 预备夹天空
+    kGripSky,        ///< 夹天空
+    kLiftSky,        ///< 抬天空
+    kReleaseSky,     ///< 放天空
     kCount
 };
 
 /**
  * @brief 动作里的动作，取值与 sky_block_msgs/action/Command 的常量一致
+ *
+ * 当前每个动作只对应一个状态；动作到状态序列的映射见 kActionPlan。
  */
 enum class SkyBlockAction : uint8_t
 {
-    kPickup = 0,
-    kPlace = 1,
-    kHome = 2,
+    kInit = 0,
+    kGuardBall,
+    kGripBall,
+    kLiftBall,
+    kPrepareSky,
+    kGripSky,
+    kLiftSky,
+    kReleaseSky,
     kCount
 };
 
@@ -166,6 +174,10 @@ class SkyBlockFsm : public Algorithm::Fsm
 {
 public:
     SkyBlockController * controller_ = nullptr;
+
+    // 当前正在执行的动作和序列下标，只在实时线程里读写
+    uint8_t running_action_ = static_cast<uint8_t>(SkyBlockAction::kCount);
+    uint8_t plan_index_ = 0;
 
     void TimStatusPeriodElapsedCallback();
 };
@@ -191,54 +203,86 @@ public:
     friend class SkyBlockFsm;
 
 private:
-    /// 状态数量，三个目标数组都按它分配
+    /// 状态数量，四个目标数组都按它分配
     static constexpr size_t kStatusCount = static_cast<size_t>(SkyBlockStatus::kCount);
 
+    /// 动作数量
+    static constexpr size_t kActionCount = static_cast<size_t>(SkyBlockAction::kCount);
+
+    /// 每个动作最多包含的步数
+    static constexpr size_t kMaxActionSteps = 4;
+
+    // 每个动作要经过的状态序列；当前每个动作只有一步。
+    // 后续组合动作时，只改这张表和 kActionPlanLength，FSM 不用动。
+    static constexpr uint8_t kActionPlan[kActionCount][kMaxActionSteps] = {
+        {static_cast<uint8_t>(SkyBlockStatus::kInit)},        // INIT
+        {static_cast<uint8_t>(SkyBlockStatus::kGuardBall)},   // GUARD_BALL
+        {static_cast<uint8_t>(SkyBlockStatus::kGripBall)},    // GRIP_BALL
+        {static_cast<uint8_t>(SkyBlockStatus::kLiftBall)},    // LIFT_BALL
+        {static_cast<uint8_t>(SkyBlockStatus::kPrepareSky)},  // PREPARE_SKY
+        {static_cast<uint8_t>(SkyBlockStatus::kGripSky)},     // GRIP_SKY
+        {static_cast<uint8_t>(SkyBlockStatus::kLiftSky)},     // LIFT_SKY
+        {static_cast<uint8_t>(SkyBlockStatus::kReleaseSky)},  // RELEASE_SKY
+    };
+    static constexpr uint8_t kActionPlanLength[kActionCount] = {1, 1, 1, 1, 1, 1, 1, 1};
+
     // ------------------------------------------------------------------
-    // 各状态的四轴目标。全部为占位值，需实机示教后回填。
-    // 大臂/小臂目标故意全为非 0：标定完成前下位机反馈恒为 0，目标为 0 会被误判到位。
+    // 姿态数据：改这里的常量，下面四个目标数组会一起生效。
+    // 夹爪 0 = 张开，15/35 = 夹紧位。
+    // kInit 的大臂为 0，但小臂 90 非 0，标定期间反馈全 0 时不会误判到位。
     // ------------------------------------------------------------------
+    static constexpr double kBigArmStowMm = 0.0;      ///< 收纳/预备天空
+    static constexpr double kBigArmExtendMm = 340.0;  ///< 伸出（护球/夹球/抬球/抬天空/放天空）
+
+    static constexpr double kSmallArmStowDeg = 90.0;  ///< 收纳
+    static constexpr double kSmallArmLevelDeg = 0.0;  ///< 水平
+    static constexpr double kSmallArmLiftDeg = 45.0;  ///< 抬球
+
+    static constexpr double kWristSafePosition = 0.5; ///< 舵机安全位
+
+    static constexpr double kGripperOpenMm = 0.0;     ///< 张开
+    static constexpr double kGripperBallMm = 35.0;    ///< 夹球
+    static constexpr double kGripperSkyMm = 15.0;     ///< 夹天空方块
+
     const double big_arm_target_[kStatusCount] = {
-        30.0,   // kInit          待示教，mm
-        120.0,  // kPickApproach  待示教，mm
-        120.0,  // kPickClose     待示教，mm
-        260.0,  // kPickLift      待示教，mm
-        180.0,  // kPlaceApproach 待示教，mm
-        180.0,  // kPlaceOpen     待示教，mm
-        260.0,  // kPlaceRetract  待示教，mm
+        kBigArmStowMm,    // kInit         收纳
+        kBigArmExtendMm,  // kGuardBall    护球
+        kBigArmExtendMm,  // kGripBall     夹球
+        kBigArmExtendMm,  // kLiftBall     抬球
+        kBigArmStowMm,    // kPrepareSky   预备夹天空
+        kBigArmStowMm,    // kGripSky      夹天空
+        kBigArmExtendMm,  // kLiftSky      抬天空
+        kBigArmExtendMm,  // kReleaseSky   放天空
     };
     const double small_arm_target_[kStatusCount] = {
-        10.0,   // kInit          待示教，deg（故意非 0，规避下位机目标死区）
-        40.0,   // kPickApproach  待示教，deg
-        40.0,   // kPickClose     待示教，deg
-        70.0,   // kPickLift      待示教，deg
-        -20.0,  // kPlaceApproach 待示教，deg
-        -20.0,  // kPlaceOpen     待示教，deg
-        70.0,   // kPlaceRetract  待示教，deg
+        kSmallArmStowDeg,   // kInit
+        kSmallArmLevelDeg,  // kGuardBall
+        kSmallArmLevelDeg,  // kGripBall
+        kSmallArmLiftDeg,   // kLiftBall
+        kSmallArmLevelDeg,  // kPrepareSky
+        kSmallArmLevelDeg,  // kGripSky
+        kSmallArmLevelDeg,  // kLiftSky
+        kSmallArmLevelDeg,  // kReleaseSky
     };
     const double wrist_target_[kStatusCount] = {
-        0.5,  // kInit          待示教，归一化
-        0.5,  // kPickApproach
-        0.5,  // kPickClose
-        0.5,  // kPickLift
-        0.5,  // kPlaceApproach
-        0.5,  // kPlaceOpen
-        0.5,  // kPlaceRetract
+        kWristSafePosition,  // kInit
+        kWristSafePosition,  // kGuardBall
+        kWristSafePosition,  // kGripBall
+        kWristSafePosition,  // kLiftBall
+        kWristSafePosition,  // kPrepareSky
+        kWristSafePosition,  // kGripSky
+        kWristSafePosition,  // kLiftSky
+        kWristSafePosition,  // kReleaseSky
     };
-
-    // 夹爪 0mm 端是“夹紧”还是“张开”必须实机确认，确认后只改这一个开关。
-    static constexpr bool kGripperZeroIsOpen = false;
-    static constexpr double kGripperOpenMm = kGripperZeroIsOpen ? 0.0 : 60.0;
-    static constexpr double kGripperCloseMm = kGripperZeroIsOpen ? 60.0 : 0.0;
-
     const double gripper_target_[kStatusCount] = {
-        kGripperCloseMm,  // kInit：保持夹紧，避免运输中丢块
-        kGripperOpenMm,   // kPickApproach
-        kGripperCloseMm,  // kPickClose
-        kGripperCloseMm,  // kPickLift
-        kGripperCloseMm,  // kPlaceApproach
-        kGripperOpenMm,   // kPlaceOpen
-        kGripperOpenMm,   // kPlaceRetract
+        kGripperOpenMm,   // kInit         张开
+        kGripperOpenMm,   // kGuardBall    张开
+        kGripperBallMm,   // kGripBall     夹紧球
+        kGripperBallMm,   // kLiftBall     保持夹紧
+        kGripperOpenMm,   // kPrepareSky   张开
+        kGripperSkyMm,    // kGripSky      夹紧天空方块
+        kGripperSkyMm,    // kLiftSky      保持夹紧
+        kGripperOpenMm,   // kReleaseSky   松开
     };
 
     // 参数：4 个 joint 名 / 动作名 / 整条动作超时
@@ -293,9 +337,6 @@ private:
     SettleTimer wrist_timer_;           ///< 腕部舵机（纯时间，无反馈）
 
     SkyBlockFsm fsm_;
-
-    /// FSM 当前状态的原子镜像，供 HandleGoal() 在回调线程里做合法性检查
-    std::atomic<uint8_t> current_status_{static_cast<uint8_t>(SkyBlockStatus::kInit)};
 
     /// 当前请求的动作；初值 kCount 表示没有待处理动作
     std::atomic<uint8_t> action_status_{static_cast<uint8_t>(SkyBlockAction::kCount)};
