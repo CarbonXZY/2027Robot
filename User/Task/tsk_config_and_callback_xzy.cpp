@@ -172,7 +172,7 @@ void Tim1msCallback()
 {
     Device::DwtUpdate();
 
-    g_chariot.TimCalculatePeriodElapsedCallback();
+    g_chariot.TimCalculatePeriodElapsedCallback(); 
 
     // 入队分频到 100Hz：一包 64 字节装不下腿+底盘+地块+天块四帧，Send() 内部会拆成
     // 2 包；USB 每 ms 只抽 1 包（1000Hz），若每 ms 都入队就是 2000 包/s 灌进来，

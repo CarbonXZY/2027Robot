@@ -155,6 +155,12 @@ bool SkyBlock::Calibrate_All()
     BigArm_State.Calibration_Active = true;
     BigArm_State.Control_Enabled = false;
 
+    // 小臂找限位前记录运行阶段的速度环 kp, 临时换成较低增益
+    if (!SmallArm_State.Calibration_Active)
+    {
+        SmallArm_Speed_Kp_Running = small_arm_->pid_omega.GetKp();
+        small_arm_->pid_omega.SetKP(SmallArm.Calibration_Speed_Kp);
+    }
     SmallArm_State.Calibrated = false;
     SmallArm_State.Calibration_Active = true;
     SmallArm_State.Control_Enabled = false;
@@ -169,6 +175,12 @@ void SkyBlock::Stop_All()
     if (!Initialized)
     {
         return;
+    }
+
+    // 找限位中途停止时把小臂速度环 kp 还原
+    if (SmallArm_State.Calibration_Active)
+    {
+        small_arm_->pid_omega.SetKP(SmallArm_Speed_Kp_Running);
     }
 
     BigArm_State.Calibration_Active = false;
@@ -306,107 +318,56 @@ void SkyBlock::Apply_Gravity_Compensation()
 
 void SkyBlock::Calculate_Motors()
 {
-    if (!BigArm_State.Calibration_Active)
+    // 全程位置环: 校准完成后只下发位置目标, 运行期不再切换控制环路
+    // (接近速度由电机 pid_position.out_max 限制, 接近目标时按 k_p 线性减速)
+    // 找限位阶段不在这里设模式, 由电机 Calibrate() 用速度环完成
+
+    if (!BigArm_State.Calibration_Active &&
+        BigArm_State.Control_Enabled &&
+        BigArm_State.Calibrated)
     {
-        if (BigArm_State.Control_Enabled && BigArm_State.Calibrated)
-        {
-            const float target_rad =
-                BigArm_State.Offset_Rad +
-                BigArm.Direction_Sign * BigArm_State.Target_Output /
-                    BigArm.Mm_Per_Motor_Rad;
-            const float error = target_rad - big_arm_->GetPosition();
-            if (std::fabs(error) > BigArm.Switch_Error_Rad)
-            {
-                big_arm_->pid_position.SetIntegralError(0.0f);
-                big_arm_->SetControlMethod(Device::MotorControlMethod::kSpeed);
-                big_arm_->SetTargetSpeed(
-                    error > 0.0f
-                        ? BigArm.Approach_Speed_Radps
-                        : -BigArm.Approach_Speed_Radps);
-            }
-            else
-            {
-                big_arm_->SetControlMethod(Device::MotorControlMethod::kPosition);
-                big_arm_->SetTargetPosition(target_rad);
-            }
-        }
-        else
-        {
-            big_arm_->SetControlMethod(Device::MotorControlMethod::kCurrent);
-            big_arm_->SetTargetCurrent(0.0f);
-        }
+        const float target_rad =
+            BigArm_State.Offset_Rad +
+            BigArm.Direction_Sign * BigArm_State.Target_Output /
+                BigArm.Mm_Per_Motor_Rad;
+
+        big_arm_->SetControlMethod(Device::MotorControlMethod::kPosition);
+        big_arm_->SetTargetPosition(target_rad);
     }
 
-    if (!SmallArm_State.Calibration_Active)
+    if (!SmallArm_State.Calibration_Active &&
+        SmallArm_State.Control_Enabled &&
+        SmallArm_State.Calibrated)
     {
-        if (SmallArm_State.Control_Enabled && SmallArm_State.Calibrated)
-        {
-            const float arm_rad_per_motor_rad =
-                SmallArm.Arm_Deg_Per_Motor_Rad * PI / 180.0f;
-            const float current_raw_position = small_arm_->GetPosition();
-            const float current_wrapped_motor_rad =
-                std::remainder(
-                    current_raw_position - SmallArm.Coordinate_Zero_Raw_Rad,
-                    2.0f * PI);
-            const float zero_raw_near_current =
-                current_raw_position - current_wrapped_motor_rad;
-            const float target_rad =
-                zero_raw_near_current +
-                SmallArm.Direction_Sign * SmallArm_State.Target_Output /
-                    arm_rad_per_motor_rad;
-            const float error =
-                std::remainder(target_rad - current_raw_position, 2.0f * PI);
-            if (std::fabs(error) > SmallArm.Switch_Error_Rad)
-            {
-                small_arm_->pid_position.SetIntegralError(0.0f);
-                small_arm_->SetControlMethod(Device::MotorControlMethod::kSpeed);
-                small_arm_->SetTargetSpeed(
-                    error > 0.0f
-                        ? SmallArm.Approach_Speed_Radps
-                        : -SmallArm.Approach_Speed_Radps);
-            }
-            else
-            {
-                small_arm_->SetControlMethod(Device::MotorControlMethod::kPosition);
-                small_arm_->SetTargetPosition(target_rad);
-            }
-        }
-        else
-        {
-            small_arm_->SetControlMethod(Device::MotorControlMethod::kCurrent);
-            small_arm_->SetTargetCurrent(0.0f);
-        }
+        const float arm_rad_per_motor_rad =
+            SmallArm.Arm_Deg_Per_Motor_Rad * PI / 180.0f;
+        const float current_raw_position = small_arm_->GetPosition();
+        const float current_wrapped_motor_rad =
+            std::remainder(
+                current_raw_position - SmallArm.Coordinate_Zero_Raw_Rad,
+                2.0f * PI);
+        const float zero_raw_near_current =
+            current_raw_position - current_wrapped_motor_rad;
+        const float target_rad =
+            zero_raw_near_current +
+            SmallArm.Direction_Sign * SmallArm_State.Target_Output /
+                arm_rad_per_motor_rad;
+
+        small_arm_->SetControlMethod(Device::MotorControlMethod::kPosition);
+        small_arm_->SetTargetPosition(target_rad);
     }
 
-    if (!Gripper_State.Calibration_Active)
+    if (!Gripper_State.Calibration_Active &&
+        Gripper_State.Control_Enabled &&
+        Gripper_State.Calibrated)
     {
-        if (Gripper_State.Control_Enabled && Gripper_State.Calibrated)
-        {
-            const float target_rad =
-                Gripper_State.Offset_Rad +
-                Gripper.Direction_Sign * Gripper_State.Target_Output /
-                    Gripper.Mm_Per_Motor_Rad;
-            const float error = target_rad - gripper_->GetPosition();
-            if (std::fabs(error) > Gripper.Switch_Error_Rad)
-            {
-                gripper_->pid_position.SetIntegralError(0.0f);
-                gripper_->SetControlMethod(Device::MotorControlMethod::kSpeed);
-                gripper_->SetTargetSpeed(
-                    error > 0.0f
-                        ? Gripper.Approach_Speed_Radps
-                        : -Gripper.Approach_Speed_Radps);
-            }
-            else
-            {
-                gripper_->SetControlMethod(Device::MotorControlMethod::kPosition);
-                gripper_->SetTargetPosition(target_rad);
-            }
-        }
-        else
-        {
-            gripper_->SetControlMethod(Device::MotorControlMethod::kCurrent);
-            gripper_->SetTargetCurrent(0.0f);
-        }
+        const float target_rad =
+            Gripper_State.Offset_Rad +
+            Gripper.Direction_Sign * Gripper_State.Target_Output /
+                Gripper.Mm_Per_Motor_Rad;
+
+        gripper_->SetControlMethod(Device::MotorControlMethod::kPosition);
+        gripper_->SetTargetPosition(target_rad);
     }
 
     big_arm_->Calculate();
@@ -434,6 +395,8 @@ bool SkyBlock::Update_SmallArm_Calibration()
     {
         return false;
     }
+    // 找限位结束, 恢复运行阶段的速度环 kp
+    small_arm_->pid_omega.SetKP(SmallArm_Speed_Kp_Running);
     SmallArm_State.Calibrated = true;
     SmallArm_State.Calibration_Active = false;
     Update_SmallArm_Feedback();
@@ -466,10 +429,6 @@ void SkyBlockInteract::Init(SkyBlock *sky_block)
     }
 
     UsbRegister();
-    last_big_arm_target_mm_ = tx_buffer_.big_arm_target_mm;
-    last_small_arm_target_deg_ = tx_buffer_.small_arm_target_deg;
-    last_wrist_target_ = tx_buffer_.wrist_target;
-    last_gripper_target_mm_ = tx_buffer_.gripper_target_mm;
 }
 
 void SkyBlockInteract::TimCalculate1msCallback()
@@ -496,41 +455,11 @@ void SkyBlockInteract::UsbRegister()
 
 void SkyBlockInteract::UsbSetTarget()
 {
-    if (std::isfinite(tx_buffer_.big_arm_target_mm) &&
-        std::fabs(tx_buffer_.big_arm_target_mm - last_big_arm_target_mm_) > 0.1f)
-    {
-        if (sky_block_->Move_BigArm_To(tx_buffer_.big_arm_target_mm))
-        {
-            last_big_arm_target_mm_ = tx_buffer_.big_arm_target_mm;
-        }
-    }
-
-    if (std::isfinite(tx_buffer_.small_arm_target_deg) &&
-        std::fabs(tx_buffer_.small_arm_target_deg - last_small_arm_target_deg_) > 0.1f)
-    {
-        if (sky_block_->Move_SmallArm_To(tx_buffer_.small_arm_target_deg))
-        {
-            last_small_arm_target_deg_ = tx_buffer_.small_arm_target_deg;
-        }
-    }
-
-    if (std::isfinite(tx_buffer_.wrist_target) &&
-        std::fabs(tx_buffer_.wrist_target - last_wrist_target_) > 0.01f)
-    {
-        if (sky_block_->Set_Wrist_Position(tx_buffer_.wrist_target))
-        {
-            last_wrist_target_ = tx_buffer_.wrist_target;
-        }
-    }
-
-    if (std::isfinite(tx_buffer_.gripper_target_mm) &&
-        std::fabs(tx_buffer_.gripper_target_mm - last_gripper_target_mm_) > 0.1f)
-    {
-        if (sky_block_->Move_Gripper_To(tx_buffer_.gripper_target_mm))
-        {
-            last_gripper_target_mm_ = tx_buffer_.gripper_target_mm;
-        }
-    }
+    // 每拍无条件下发, 不做去重缓存; 非法值和限幅由各 Move_* / Set_Wrist_Position 内部处理
+    sky_block_->Move_BigArm_To(tx_buffer_.big_arm_target_mm);
+    sky_block_->Move_SmallArm_To(tx_buffer_.small_arm_target_deg);
+    sky_block_->Set_Wrist_Position(tx_buffer_.wrist_target);
+    sky_block_->Move_Gripper_To(tx_buffer_.gripper_target_mm);
 }
 
 void SkyBlockInteract::UsbFeedback()

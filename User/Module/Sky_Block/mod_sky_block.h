@@ -51,11 +51,6 @@ public:
 private:
     SkyBlock *sky_block_ = nullptr;
 
-    float last_big_arm_target_mm_ = 0.0f;
-    float last_small_arm_target_deg_ = 0.0f;
-    float last_wrist_target_ = 0.5f;
-    float last_gripper_target_mm_ = 0.0f;
-
     void UsbRegister();
     void UsbSetTarget();
     void UsbFeedback();
@@ -118,12 +113,10 @@ private:
         float Mm_Per_Motor_Rad = 22.941176f;
         float Direction_Sign = -1.0f;
         float Min_Mm = 0.0f;
-        float Max_Mm = 390.0f;
-        float Approach_Speed_Radps = 20.0f;
-        float Switch_Error_Rad = 0.1f;
+        float Max_Mm = 380.0f;
         Device::CalibrateParams Calibration = {
             .motion_mode = Device::CalibrateMotionMode::kSpeed,
-            .motion_value = 3.0f,
+            .motion_value = 0.5f,
             .detect_mode = Device::CalibrateDetectMode::kSpeed,
             .detect_threshold = 0.1f,
             .debounce_us = 20000,
@@ -135,13 +128,13 @@ private:
         float Arm_Deg_Per_Motor_Rad = 56.25f;
         float Direction_Sign = -1.0f;
         float Coordinate_Zero_Raw_Rad = -0.450891048f; // 水平位置对应的 C620 原始输出轴角度
-        float Min_Angle_Deg = -60.0f;
-        float Max_Angle_Deg = 150.0f;
-        float Approach_Speed_Radps = 15.0f;
-        float Switch_Error_Rad = 0.1f;
+        float Min_Angle_Deg = -90.0f;
+        float Max_Angle_Deg = 90.0f;
+        // 找限位期间速度环临时使用的 kp, 校准完成后恢复运行参数
+        float Calibration_Speed_Kp = 2.0f;
         Device::CalibrateParams Calibration = {
             .motion_mode = Device::CalibrateMotionMode::kSpeed,
-            .motion_value = -3.0f,
+            .motion_value = -2.0f,
             .detect_mode = Device::CalibrateDetectMode::kSpeed,
             .detect_threshold = 0.1f,
             .debounce_us = 20000,
@@ -154,8 +147,6 @@ private:
         float Direction_Sign = -1.0f;
         float Min_Mm = 0.0f;
         float Max_Mm = 60.0f;
-        float Approach_Speed_Radps = 20.0f;
-        float Switch_Error_Rad = 0.1f;
         Device::CalibrateParams Calibration = {
             .motion_mode = Device::CalibrateMotionMode::kSpeed,
             .motion_value = 3.0f,
@@ -202,6 +193,8 @@ private:
     AxisState BigArm_State = {};
     AxisState SmallArm_State = {};
     AxisState Gripper_State = {};
+    // 小臂运行阶段的速度环 kp, 找限位时临时替换为 SmallArm.Calibration_Speed_Kp
+    float SmallArm_Speed_Kp_Running = 0.0f;
     bool Initialized = false;
 
     void Calculate();

@@ -12,6 +12,7 @@
 
 #include "mod_chassis.h"
 #include "mod_leg.h"
+// #include "mod_leg_with_ema.h"
 #include "mod_earth_block.h"
 #include "mod_sky_block.h"
 
@@ -20,7 +21,7 @@ class Chariot
 public:
     Chariot();
 
-    Module::LegInteract leg_;
+    Module::LegPurePidInteract leg_;
     Module::Chassis chassis_;
     Module::EarthBlock earth_block_;
     Module::SkyBlock sky_block_;

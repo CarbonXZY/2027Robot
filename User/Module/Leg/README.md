@@ -19,7 +19,7 @@
 | 空间 | 本任务中的物理量 | 维数 | 代码中的载体 |
 |---|---|---|---|
 | **关节空间** | 4 台电机的转角 θ（rad） | 4 | `MotorGroup`、`offset_[]`、`output_.position_real[]` |
-| **任务空间** | 前侧腿高 `h_front`、后侧腿高 `h_rear`（m） | 2 | `Height now_height_`、`Height target_`、两套 `Interpolator` |
+| **任务空间** | 前侧腿高 `h_front`、后侧腿高 `h_rear`（m） | 2 | `Height now_height_`、`Height target_`、两套 `InterpolatorTime<double>` |
 
 这里是一个**冗余驱动**系统：任务空间只有 2 个自由度，关节空间有 4 个自由度，多出来的 2 个内部自由度由交叉耦合消除——即强制同组两条腿高度相同。
 
@@ -56,9 +56,11 @@ User/Module/Leg/
 
 | 组件 | 位置 | 作用 |
 |---|---|---|
-| `Algorithm::Interpolator` | `User/Algorithm/alg_interpolator.*` | 两点间插值，生成虚拟主轴的位置轨迹（线性/多项式/S 型） |
+| `Algorithm::InterpolatorTime<T>` | `User/Algorithm/alg_interpolator.*` | 按真实经过时间推进的两点间插值，生成虚拟主轴的位置轨迹（线性/多项式/S 型） |
 | `Algorithm::CrossCouple<N>` | `User/Algorithm/alg_cross_couple.*` | 组内位置平均 + 按偏差输出同步补偿 |
 | `Device::MotorDjiC620` | `User/Device/dvc_motor_dji.*` | 电机位置环、速度前馈、CAN 收发、掉线检测 |
+
+`alg_interpolator.h` 里另有一个按固定步数推进的 `InterpolatorFixedStep`（每次 `Update()` 前进一步），本模块不用它；本模块用的是时间基版本，位置量类型由模板参数决定。
 
 `Module::Leg` 内部持有：
 
@@ -85,8 +87,8 @@ TimCalculatePeriodElapsedCallback()
         │
         ├─ 状态机                kInit → kCalibrate（主动找下限位）→ kRunning
         ├─ UpdateData()          电机角度 → 高度；组内平均得到 now_height_
-        ├─ NewTargetHandler()    目标高度变化时，按平均速度计算步数并重置本组插值器
-        ├─ CalculateOutput()     插值器给出本组高度/速度，换算成电机位置与速度前馈，叠加同步补偿
+        ├─ NewTargetHandler()    目标高度变化时，按平均速度计算总时长并重置本组插值器
+        ├─ CalculateOutput()     插值器按真实经过时间给出本组高度/速度，换算成电机位置与速度前馈，叠加同步补偿
         └─ OutputToMotor()       写入 4 台电机的目标/前馈（Calculate 统一在状态机之后执行）
 ```
 
@@ -110,7 +112,7 @@ TimCalculatePeriodElapsedCallback()
     now_height_.front / .rear
                │
  target_.front/.rear ─► NewTargetHandler     任务空间规划
-               │        步数 = abs(Δh) / (v·1ms)
+               │        时长 = abs(Δh) / v
                ▼
  front_master_axis_ / rear_master_axis_
                │ master_pos, master_speed
@@ -197,16 +199,18 @@ speed_kff[i] += CoupleOut[i] · direction_sign[i] / equivalent_radius[i]
 ### 4.5 目标与速度规划（任务空间）
 
 - 目标单位是**高度 m**，不是电机角度。
-- 目标变化时，按设定的平均速度 `average_speed`（m/s）算需要多少个 1ms 周期：
+- 目标变化时，按设定的平均速度 `average_speed`（m/s）算总时长（s）：
 
   ```text
-  total_step = ceil(|curr_height - target| / (average_speed · 0.001))
+  duration = |curr_height - target| / average_speed
   ```
 
-  再用 `Interpolator::Reset(curr, target, total_step, type)` 建立本组轨迹。
-- 前后两组独立判断、独立重置，所以可以一组运动、另一组保持不动。
-- `Interpolator` 每拍给出 `master_pos`，相邻两拍之差除以 1ms 就是 `master_speed`；到点后差值自然为 0。
-- 曲线类型可选 `kLinear` / `kPolynomial` / `kSigmoid`，推荐 `kPolynomial`（两端速度为 0，起停平滑）。
+  再用 `InterpolatorTime<double>::Reset(curr, target, duration, type)` 建立本组轨迹。目标等于当前高度时 `duration = 0`，插值器立即完成，不会卡住下一次规划。
+- 每个控制拍调用 `Update(delta_time_s)`，`delta_time_s` 是 DWT 实测的"距上次调用"的真实时间，不是名义 1ms。轨迹只取决于累计的真实时间：回调抖动、被高优先级中断抢占或跳拍时，下一拍会按多出来的时间补齐位置，平均速度仍然等于 `average_speed`，不再随回调频率漂移。
+- 插值器给出 `master_pos`；`master_speed = (本拍 master_pos − 上拍 master_pos) / delta_time_s`，到点后差值为 0，速度前馈自然归零。
+- 时长、已运行时间、进度和曲线运算在插值器内部用 `double`；位置量由模板参数决定，本模块实例化为 `double`，收尾时严格落在目标高度上。
+- 前后两组独立判断、独立重置，所以可以一组运动、另一组保持不动，两组可以有各自的总时长。
+- 曲线类型可选 `InterpolatorType::kLinear` / `kPolynomial` / `kSigmoid`，默认 `kPolynomial`，推荐 `kPolynomial`（两端速度为 0，起停平滑）。
 
 ### 4.6 高度 → 电机指令（关节空间）
 
@@ -276,7 +280,7 @@ void TaskInit()
     g_leg.Init(
         0.05f,                                          // 平均速度 0.05 m/s
         g_leg_homing,                                   // 主动找限位参数
-        Algorithm::Interpolator::Type::kPolynomial,     // 平滑起停
+        Algorithm::InterpolatorType::kPolynomial,       // 平滑起停
         150.0f);                                        // 交叉耦合 kp, 单位 1/s
 
     // 初始化后是 kInit: 等电机在线后自动 kCalibrate → kRunning

@@ -106,7 +106,7 @@ private:
         float direction_sign = 1.0f;
         float min_mm = 0.0f;
         float max_mm = 140.0f;
-        float approach_speed_radps = 20.0f;
+        float approach_speed_radps = 6.0f;
         float switch_error_rad = 0.1f;
 
         Device::CalibrateParams calibration = {

@@ -864,6 +864,20 @@ bool MotorDjiC620::CheckParameters(const Parameters &parameters) const
     return true;
 }
 
+void MotorDjiC620::ZeroEncoder()
+{
+    rx_data_.total_round = 0;
+    // 偏移量是当前值
+    position_offset_ =
+        float(rx_data_.pre_encoder) /
+        float(encoder_num_per_round_) *
+        kTwoPi /
+        gearbox_rate_;
+    // 清除当前值
+    rx_data_.now_angle = 0;
+    feedback_position_ = 0;
+}
+
 void MotorDjiC620::UpdateFeedback()
 {
     if (!initialized_)
@@ -1073,7 +1087,8 @@ void MotorDjiC620::DataProcess()
         (float)rx_data_.total_encoder /
         (float)encoder_num_per_round_ *
         kTwoPi /
-        gearbox_rate_;
+        gearbox_rate_ -
+        position_offset_;
 
     rx_data_.now_omega =
         (float)tmp_omega *

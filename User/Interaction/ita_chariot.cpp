@@ -5,6 +5,8 @@
 
 #include "ita_chariot.h"
 
+#include <array>
+
 #include "Communication_Interface.hpp"
 #include "drv_can.h"
 #include "dvc_motor_instances.h"
@@ -25,6 +27,46 @@ constexpr Module::Leg::Homing kLegHoming = {
     .speed_threshold = 0.001f,
     .debounce_ms = 20,
 };
+
+// 各台电机的运行参数, 下标顺序 lf, rf, lr, rr
+constexpr Module::LegPurePid::MotorParameters kLegRunningLf = {
+    .pid_position = {
+        .k_p = 20.0F, .k_i = 0.0F, .k_d = 0.0F
+    },
+    .pid_omega = {
+        .k_p = 3.0F, .k_i = 0.0F, .k_d = 0.0F
+    },
+};
+
+constexpr Module::LegPurePid::MotorParameters kLegRunningRf = {
+    .pid_position = {
+        .k_p = 20.0F, .k_i = 0.0F, .k_d = 0.0F
+    },
+    .pid_omega = {
+        .k_p = 3.0F, .k_i = 0.0F, .k_d = 0.0F
+    },
+};
+
+constexpr Module::LegPurePid::MotorParameters kLegRunningLr = {
+    .pid_position = {
+        .k_p = 20.0F, .k_i = 0.0F, .k_d = 0.0F
+    },
+    .pid_omega = {
+        .k_p = 3.0F, .k_i = 0.0F, .k_d = 0.0F
+    },
+};
+
+constexpr Module::LegPurePid::MotorParameters kLegRunningRr = {
+    .pid_position = {
+        .k_p = 20.0F, .k_i = 0.0F, .k_d = 0.0F
+    },
+    .pid_omega = {
+        .k_p = 3.0F, .k_i = 0.0F, .k_d = 0.0F
+    },
+};
+
+constexpr std::array<Module::LegPurePid::MotorParameters, Module::Leg::kMotorNum> kLegRunningParams = {
+    kLegRunningLf, kLegRunningRf, kLegRunningLr, kLegRunningRr};
 
 // Earth Block 气动件引脚：沿用板载两路 DC24 输出（PC14/PC13）
 // 右吸盘暂不接线；气泵为高电平动作
@@ -88,7 +130,8 @@ void Chariot::Init()
     }
 
     // id=3 的腿帧在 leg_.Init() 里注册
-    leg_.Init(0.1f, kLegHoming);
+    // leg_.Init(0.1f, kLegHoming, Algorithm::InterpolatorType::kPolynomial, 0);
+    leg_.Init(0.1f, kLegHoming, kLegRunningParams, 0);
 
     // Sky Block：绑定舵机 PWM，注册 id=4 的通信帧；电机对象已由 Device::g_motor 初始化
     sky_block_.Init(kSkyBlockHardware);

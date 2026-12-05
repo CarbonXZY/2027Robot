@@ -30,7 +30,7 @@
 #include "dvc_motor_instances.h"
 #include "ita_chariot.h"
 #include "tsk_config_and_callback.h"
-#include "Gripper/mod_gripper.h"
+#include "Sky/mod_sky.h"
 
 namespace Task
 {
@@ -38,9 +38,20 @@ namespace Task
 // 全局初始化完成标志位
 bool g_init_finished = false;
 
-Chariot g_chariot;
+// Chariot g_chariot;
 
-Module::Gripper g_gripper(Device::g_motor.clamp);
+// Module::Gripper g_gripper(Device::g_motor.clamp);
+
+Module::Sky g_sky(
+    Module::Sky::MotorGroup{
+        .motor_elbow   = &Device::g_motor.sky_elbow,
+        .motor_wrist_l = &Device::g_motor.sky_wrist_l,
+        .motor_wrist_r = &Device::g_motor.sky_wrist_r}, 
+    Module::Sky::Mechanical{
+        .elbow = 1,
+        .wrist_l = -1,
+        .wrist_r = 1
+    });
 
 namespace
 {
@@ -51,13 +62,19 @@ uint16_t g_mod_alive_pc = 0;
 // 底层 USB 收到一包就进来，转发给战车层（存活计数也在里面）
 void UsbRxCallback(uint8_t *data, uint16_t length)
 {
-    g_chariot.McuRxCallback(data, length);
+    // g_chariot.McuRxCallback(data, length);
 }
 
 // 通信中间件的发送回调是裸函数指针，只能绑无捕获函数
 int64_t UsbSendCallback(uint8_t *data, size_t length)
 {
     return Driver::UsbTransmitAsync(data, static_cast<uint16_t>(length)) == Driver::USB_Status::kOk ? static_cast<int64_t>(length) : -1;
+}
+
+// 接收机（CRSF）串口收到一包就进来，转发给战车层
+void CrsfUart7Callback(uint8_t *data, uint16_t length)
+{
+    // g_chariot.CrsfRxCallback(data, length);
 }
 
 // CAN1 上 8 台 DJI 电机的反馈帧：0x201~0x204 腿关节，0x205~0x208 底盘轮
@@ -119,6 +136,18 @@ void Fdcan2Callback(Driver::FdcanRxBuffer *FDCAN_RxMessage)
         Device::g_motor.clamp.FdcanRxCpltCallback(nullptr);
         break;
 
+    case 0x202:
+        Device::g_motor.sky_elbow.FdcanRxCpltCallback(nullptr);
+        break;
+
+    case 0x203:
+        Device::g_motor.sky_wrist_l.FdcanRxCpltCallback(nullptr);
+        break;
+
+    case 0x204:
+        Device::g_motor.sky_wrist_r.FdcanRxCpltCallback(nullptr);
+        break;
+
     default:
         break;
     }
@@ -132,7 +161,8 @@ void Tim1msCallback()
     Device::DwtUpdate();
 
     // g_chariot.TimCalculatePeriodElapsedCallback();
-    g_gripper.TimCalculate1msCallback();
+    // g_gripper.TimCalculate1msCallback();
+    g_sky.TimCalculatePeriodElapsedCallback();
 
     // 发送CAN帧
     Driver::Tim1msCanPeriodElapsedCallback();
@@ -144,7 +174,8 @@ void Tim1msCallback()
     {
         g_mod_alive_motor = 0;
         // g_chariot.Tim100msAlivePeriodElapsedCallback();
-        g_gripper.TimAlive100msCallback();
+        // g_gripper.TimAlive100msCallback();
+        g_sky.Tim100msAlivePeriodElapsedCallback();
     }
 
     if (++g_mod_alive_pc >= 100)
@@ -160,6 +191,8 @@ void Tim1msCallback()
 
 void TaskInit()
 {
+    using namespace Task;
+
     HAL_Delay(1000);
 
     // 驱动层初始化：使能 DWT 周期计数器（堵转消抖等计时靠它）
@@ -171,7 +204,12 @@ void TaskInit()
     Middleware::g_usb_communication_interface.Init(Task::UsbSendCallback);
 
     // Task::g_chariot.Init();
-    Task::g_gripper.Init();
+    // Task::g_gripper.Init();
+
+    g_sky.Init(Module::Sky::Homing{});
+
+    // 绑定 CRSF 串口回调
+    Driver::UartInit(&huart7, Task::CrsfUart7Callback, 64);
 
     // 电机对象先绑好再开 CAN 中断：反过来的话，FdcanInit 激活 RX 中断的瞬间
     // 电调正推反馈，回调里 manage_object 还是空指针
