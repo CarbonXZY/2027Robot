@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "alg_crc.h"
+#include "drv_irq.h"
 
 namespace Middleware
 {
@@ -88,7 +89,11 @@ void CommunicationInterface::Send()
         }
 
         *p++ = entries_[i].id;
-        std::memcpy(p, entries_[i].tx, size);
+        {
+            // 模块缓冲可能被更高优先级中断更新, 拷贝期间关中断保证取到完整的一帧
+            Driver::IrqGuard guard;
+            std::memcpy(p, entries_[i].tx, size);
+        }
         const uint16_t crc = Algorithm::Crc16Ccitt::Calculate(p - kIdSize, kIdSize + size); // 覆盖 [id][data]
         p += size;
         *p++ = static_cast<uint8_t>(crc & 0xFF);
@@ -121,6 +126,8 @@ void CommunicationInterface::RxRptlCallback(uint8_t *data, uint16_t length)
                                                       (static_cast<uint16_t>(data[i + kIdSize + e->rx_size + 1]) << 8));
         if (Algorithm::Crc16Ccitt::Calculate(data + i, kIdSize + e->rx_size) == expect)
         {
+            // 模块读取方可能在别的中断里, 写入期间关中断保证它看到完整的一帧
+            Driver::IrqGuard guard;
             std::memcpy(e->rx, data + i + kIdSize, e->rx_size);
         }
     }
