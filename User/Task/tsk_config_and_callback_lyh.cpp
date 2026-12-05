@@ -13,7 +13,7 @@
  * 分工照 R1：Chariot 只提供几个回调，周期分频（mod）写在这里。
  * TIM5 已经配成 1ms（PSC 240-1，ARR 1000-1，240MHz），所以 mod 就是乘数：
  *   1ms    控制 + CAN 发送 + USB 上行
- *   100ms  电机自身掉线检测 + 遥控接收机掉线检测
+ *   100ms  电机自身掉线检测
  *   100ms  上位机存活窗口
  * 判活窗口取 100ms 而不是贴着上位机的 10ms（100Hz）：窗口跟发送周期一般大
  * 就会相位打拍，偶发一个窗口整好一个包都不落，误判掉线。
@@ -25,7 +25,6 @@
 #include "Communication_Interface.hpp"
 #include "drv_can.h"
 #include "drv_tim.h"
-#include "drv_uart.h"
 #include "drv_usb.h"
 #include "dvc_dwt.h"
 #include "dvc_motor_instances.h"

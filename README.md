@@ -1,7 +1,7 @@
 # R2_Embedded
 
 R2 机器人的**下位机固件**，运行在 STM32H723VGT6（Cortex-M7，C++20）上。
-一块 MCU 通过一条 **USB-CDC** 链路与上位机相连，链路之上复用出底盘、腿、遥控多路数据；
+一块 MCU 通过一条 **USB-CDC** 链路与上位机相连，链路之上复用出底盘、腿、地块、天块等多路数据；
 电机闭环（电流环/速度环/位置环）全部在下位机完成，上位机只负责指令下发与状态回读。
 
 配套上位机工程 [`R2_PC`](../R2_PC) 基于 ROS 2 Humble + `ros2_control`。
@@ -12,9 +12,10 @@ R2 机器人的**下位机固件**，运行在 STM32H723VGT6（Cortex-M7，C++20
 
 ```
         ┌──────────────────────── 上位机 R2_PC (ROS 2) ────────────────────────┐
-        │  ros2_control_node ─┬─ chassis 硬件接口 ─ mecanum_drive_controller    │
-        │                     ├─ leg 硬件接口     ─ leg_controller（自定义）    │
-        │                     └─ Telecontrol 接口 ─ telecontrol_broadcaster     │
+        │  ros2_control_node ─┬─ chassis 硬件接口   ─ mecanum_drive_controller  │
+        │                     ├─ leg 硬件接口       ─ leg_controller（自定义）  │
+        │                     ├─ earth_block 硬件接口 ─ earth_block_controller  │
+        │                     └─ photoelectric 接口 ─ photoelectric_broadcaster │
         │                       └── 共用同一个「通信中间件」实例 ──┐            │
         └──────────────────────────────────────────────────────────┼───────────┘
                                                                     │ USB-CDC
@@ -26,7 +27,7 @@ R2 机器人的**下位机固件**，运行在 STM32H723VGT6（Cortex-M7，C++20
 ```
 
 核心思想：把上下位机之间**一条物理链路抽象成一个多路帧引擎** —— 一条链路同时承载多路数据，
-每路数据用一个 **id** 标识，由一张统一的**注册表**管理。腿、底盘、遥控就这样共用同一条链路。
+每路数据用一个 **id** 标识，由一张统一的**注册表**管理。腿、底盘、地块、天块就这样共用同一条链路。
 
 ---
 
@@ -36,8 +37,8 @@ R2 机器人的**下位机固件**，运行在 STM32H723VGT6（Cortex-M7，C++20
 | --- | --- | --- |
 | **Task** | `User/Task` | `TaskInit()` 做驱动初始化与接线；`TaskLoop()` 前台循环。周期分频（1ms/100ms/1000ms）也在这里 |
 | **Interaction** | `User/Interaction` | `Chariot` 把各机构绑到一起，对 Task 只暴露几个回调 |
-| **Module** | `User/Module` | 机构控制律：`Leg`（腿）/`Chassis`（底盘）/`Telecontrol`（遥控）。各自 `Init()` 里把帧注册进中间件 |
-| **Device** | `User/Device` | 设备抽象：`MotorBase` 基类 + DJI 电机实现、电机实例集中处、CRSF 解析、DWT 计时 |
+| **Module** | `User/Module` | 机构控制律：`Leg`（腿）/`Chassis`（底盘）/`EarthBlock`（地块）/`SkyBlock`（天块）。各自 `Init()` 里把帧注册进中间件 |
+| **Device** | `User/Device` | 设备抽象：`MotorBase` 基类 + DJI 电机实现、电机实例集中处、DWT 计时 |
 | **Driver** | `User/Driver` | 外设驱动：FDCAN、UART、USB-CDC、TIM、数学工具 |
 | **Middleware** | `User/Middleware` | `CommunicationInterface`：线格式、打包、解包、CRC、按 id 分发 |
 | **Algorithm** | `User/Algorithm` | `PID`、`CRC16/CCITT`、环形缓冲 |
@@ -87,10 +88,14 @@ R2 机器人的**下位机固件**，运行在 STM32H723VGT6（Cortex-M7，C++20
 | id | 方向 | 设备 | 载荷 | 大小 |
 |----|------|------|------|------|
 | 1 | 双向 | 底盘 | 下行 `ChassisTx` 4 轮目标速度 / 上行 `ChassisRx` 4 轮速度+位置 | tx 16 / rx 32 |
+| 2 | 双向 | 地块 | 下行 `EarthBlockTx` 导轨目标+气泵目标 / 上行 `EarthBlockRx` 电机反馈+气泵状态 | tx 6 / rx 10 |
 | 3 | 双向 | 腿 | 下行 `LegTx` 4 腿目标位置 / 上行 `LegRx` 4 腿速度+位置 | tx 16 / rx 32 |
-| 5 | 上行 | 遥控 | `TelecontrolTx` 摇杆/开关/链路状态 | tx 29 |
+| 4 | 双向 | 天块 | 下行 `SkyBlockTx` 四轴目标 / 上行 `SkyBlockRx` 三电机反馈 | tx 16 / rx 24 |
+| 6 | 上行 | 光电开关 | `uint8_t` 4 路 0/1 位掩码（固件侧待实现） | tx 1 |
 
-- id 值与上位机 `robot/urdf/robot.urdf` 的 `<param>` 一一对应，改动需**两端同步**。
+- id 值与上位机 `shared_package/Middleware/mid_config.h` 的 `CommFrameId` 一一对应，改动需**两端同步**。
+- id 5 已从协议中移除；`User/Module/Telecontrol/` 与 `User/Device/dvc_crsf.*` 代码保留，但 CMake 已过滤，不参与编译。
+  恢复时删掉 `CMakeLists.txt` 里的两条 `list(FILTER ...)`，加回 include 目录与 `kTelecontrol`，并恢复 `Chariot`/task 接线。
 - 上下行结构体名按「电机视角」：`Tx` = 下发给电机的指令，`Rx` = 电机回传的反馈。
 - 麦轮运动学解算在上位机的 `mecanum_drive_controller` 里做，本板底盘模块只做执行。
 
@@ -102,17 +107,17 @@ TIM5 配成 1ms，`tsk_config_and_callback.cpp` 里做分频：
 
 | 周期 | 动作 |
 |------|------|
-| **1ms** | DWT 计时更新 · 腿控制（标定/位置环）· 底盘控制 · 遥控刷帧 · CAN 发送 · USB 上行 |
-| **100ms** | 电机自身掉线检测 · 遥控接收机（CRSF）掉线检测 |
+| **1ms** | DWT 计时更新 · 腿控制（标定/位置环）· 底盘控制 · CAN 发送 · USB 上行 |
+| **100ms** | 电机自身掉线检测 |
 | **1000ms** | 上位机存活窗口（PC 掉线判定） |
 
 **几个关键取舍：**
 
 - **标定期整机不动**：`Chariot` 每拍检查 `leg_.IsCalibrated()`，校准未完成前底盘不响应上位机轮速，
-  腿反馈（以及遥控帧）也先不回传，免得上位机拿到一堆假的关节位置。
+  腿反馈也先不回传，免得上位机拿到一堆假的关节位置。
 - **上位机判活窗口取 1000ms**：上位机是 `sleep_for(100ms)` 节奏，窗口跟它一般大就会相位打拍，
   偶发一个窗口一个包都不落而误判掉线。
-- **失效保护留在电机侧**：PC 掉线也不失控，`failsafe` 同时通过遥控帧对上层可见。
+- **失效保护留在电机侧**：PC 掉线也不失控。
 
 ---
 
@@ -121,15 +126,14 @@ TIM5 配成 1ms，`tsk_config_and_callback.cpp` 里做分频：
 - **CAN**：`FDCAN1` 底盘 4 轮（`0x205~0x208`）、`FDCAN2` 地块 + 天块（`0x201~0x204`）、
   `FDCAN3` 腿 4 关节（`0x201~0x204`）；发送按电机组分组 ID（`0x200/0x1ff`）统一在 1ms 里发出。
 - **USB-CDC**：与上位机的主链路，异步环形缓冲发送（实测两次发送间隔至少 1ms，连续调用会丢包）。
-- **CRSF**：遥控接收机接 `UART7`（420000 8N1），原始字节由 `Class_CRSF` 解包成摇杆/开关/链路状态。
 
 ---
 
 ## 7. 上位机与 ros2_control
 
 R2 上位机整体建立在 `ros2_control` 标准框架上：**硬件是插件、控制器是插件**，由
-`ros2_control_node` 统一加载和调度。三块硬件接口（chassis / leg / Telecontrol）共用同一个
-设备句柄与中间件实例，因此跑在同一个进程里，不会出现多进程抢设备。
+`ros2_control_node` 统一加载和调度。各硬件接口（chassis / leg / earth_block / photoelectric）
+共用同一个设备句柄与中间件实例，因此跑在同一个进程里，不会出现多进程抢设备。
 
 **优势：**
 
@@ -138,10 +142,10 @@ R2 上位机整体建立在 `ros2_control` 标准框架上：**硬件是插件�
 2. **不重复造轮子** —— 底盘运动学直接用官方 `mecanum_drive_controller`，只有腿的控制律是自定义插件。
 3. **统一生命周期** —— 所有硬件和控制器由 `ros2_control_node` 统一
    configure/activate/deactivate，启停时序和错误处理不用自己维护。
-4. **遥控器接入即标准** —— 遥控链路做成只读的 `SensorInterface`，状态既被
-   `TelecontrolBroadcaster` 打包成话题 `/telecontrol/rc_state`，
-   也能被其它控制器直接当 state interface 读取（「遥控驾驶」控制器同时读遥控和底盘状态）。
-5. **天然可观测** —— 所有关节与遥控状态都经 state interface 暴露，
+4. **光电开关接入即标准** —— 光电链路做成只读的 `SensorInterface`，4 路 0/1 既被
+   `PhotoelectricBroadcaster` 打包成话题 `/photoelectric/state`，
+   也能被其它控制器直接当 state interface 读取。
+5. **天然可观测** —— 所有关节与传感器状态都经 state interface 暴露，
    `joint_state_broadcaster` 等标准工具开箱即用。
 
 > 详见上位机工程 [`R2_PC`](../R2_PC) 的 README。
@@ -157,10 +161,10 @@ R2 上位机整体建立在 `ros2_control` 标准框架上：**硬件是插件�
 | 3 | 中间件只绑一个「发送出口」 | 换传输方式（USB / CAN / 以太网）只改绑定处，模块与帧格式不动 |
 | 4 | 统一收发模型 | 发送方不必关心时机，接收方按 id 分发、坏帧静默丢弃 |
 | 5 | 帧契约编译期钉死 | 两端改错在编译期暴露，不在上板后才错位 |
-| 6 | 3 块 ros2_control 硬件接口 | 硬件层与控制器层解耦，生命周期统一管理 |
+| 6 | 多块 ros2_control 硬件接口 | 硬件层与控制器层解耦，生命周期统一管理 |
 | 7 | 官方 `mecanum_drive_controller` | 底盘运动学不重复造轮子 |
-| 8 | 遥控拆成 SensorInterface + Broadcaster | 遥控既是话题、又是可被其它控制器读取的 state |
-| 9 | 失效保护留在电机侧 | PC 掉线也不失控，`failsafe` 同时可见 |
+| 8 | 光电开关拆成 SensorInterface + Broadcaster | 开关量既是话题、又是可被其它控制器读取的 state |
+| 9 | 失效保护留在电机侧 | PC 掉线也不失控 |
 | 10 | 全量状态经 state interface 暴露 | 系统天然可观测 |
 
 ---
@@ -198,8 +202,8 @@ User/
 ├─ Algorithm/    alg_pid · alg_crc · alg_circular_buffer
 ├─ Middleware/   Communication_Interface（多路帧引擎）
 ├─ Driver/       drv_can · drv_uart · drv_usb · drv_tim · drv_math
-├─ Device/       dvc_motor_base/dji/instances · dvc_crsf · dvc_dwt
-├─ Module/       Leg/ · Chassis/ · Telecontrol/
+├─ Device/       dvc_motor_base/dji/instances · dvc_dwt · dvc_crsf（停用）
+├─ Module/       Leg/ · Chassis/ · Earth_Block/ · Sky_Block/ · Gripper/ · Telecontrol/（停用）
 ├─ Interaction/  ita_chariot（整车组合）
 └─ Task/         tsk_config_and_callback（初始化 + 周期分频）
 Core/            CubeMX 生成的中断向量、HAL 初始化
