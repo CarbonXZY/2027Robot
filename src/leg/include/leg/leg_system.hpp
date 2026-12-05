@@ -44,13 +44,18 @@ namespace leg
  */
 constexpr size_t kLegCount = 4;
 
+// 抬腿平均速度范围 (m/s)，超出按上下限夹紧
+constexpr float kMinSpeedMps = 0.1f;
+constexpr float kMaxSpeedMps = 0.7f;
+
 #pragma pack(push, 1)
 /**
- * @brief 腿发送结构体（下发指令）：每条腿的目标位置
+ * @brief 腿发送结构体（下发指令）：每条腿的目标位置 + 平均速度
  */
 struct LegTx
 {
     float position[kLegCount];
+    float speed;  ///< 抬腿平均速度 (m/s)
 };
 
 /**
@@ -118,6 +123,9 @@ private:
     // 到位标志（0/1）：前两条腿（0/1）共享 front 标志，后两条（2/3）共享 back 标志
     std::array<double, kLegCount> completion_{};
 
+    // 抬腿平均速度的命令接口后备存储 (m/s)
+    double target_speed_ = kMinSpeedMps;
+
     // 绑定到 CommunicationInterface 的两个结构体：发 / 收
     LegTx tx_buffer_{};
     LegRx rx_buffer_{};
@@ -166,6 +174,8 @@ private:
     std::atomic<bool> shutdown_{false};
     // 待切换的状态请求（kCount 表示无请求），goal 回调写、update() 消费
     std::atomic<uint8_t> pending_status_{static_cast<uint8_t>(LegStatus::kCount)};
+    // 待应用的平均速度 (m/s)，goal 回调写、update() 消费
+    std::atomic<float> pending_speed_{kMinSpeedMps};
     // RT 线程置位：请求的状态已到位；监控线程取走后清零
     std::atomic<bool> lift_done_{false};
     // 防重入：正在执行时拒绝新 goal

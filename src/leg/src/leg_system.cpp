@@ -13,6 +13,7 @@
 
 #include "leg/leg_system.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <string>
@@ -84,6 +85,8 @@ std::vector<hardware_interface::CommandInterface> LegSystem::export_command_inte
     {
         ifs.emplace_back(joint_names_[i], HW_IF_POSITION, &target_position_[i]);
     }
+    // 速度是整帧共享的，挂第一条腿的自定义接口上
+    ifs.emplace_back(joint_names_[0], "speed", &target_speed_);
     return ifs;
 }
 
@@ -178,6 +181,7 @@ hardware_interface::return_type LegSystem::write(const rclcpp::Time &, const rcl
     {
         tx_buffer_.position[i] = static_cast<float>(target_position_[i]);
     }
+    tx_buffer_.speed = static_cast<float>(target_speed_);
 
     Task::TaskLoop();
     return hardware_interface::return_type::OK;
@@ -271,6 +275,7 @@ controller_interface::InterfaceConfiguration LegController::command_interface_co
     {
         cfg.names.push_back(name + "/" + HW_IF_POSITION);
     }
+    cfg.names.push_back(joint_names_.front() + "/speed");
     return cfg;
 }
 
@@ -320,6 +325,8 @@ controller_interface::return_type LegController::update(const rclcpp::Time &, co
         completion_[i]   = state_interfaces_[3 * i + 2].get_value();
         command_interfaces_[i].set_value(target_position_[i]);
     }
+    // 四条腿之后是共享速度接口
+    command_interfaces_[joint_names_.size()].set_value(pending_speed_.load());
 
     fsm_leg_.TimStatusPeriodElapsedCallback();
 
@@ -387,9 +394,15 @@ rclcpp_action::GoalResponse LegController::HandleGoal(const rclcpp_action::GoalU
         return rclcpp_action::GoalResponse::REJECT;
     }
 
-    // 开始新动作：清上次结果，把目标状态交给 update() 的实时线程
+    // 速度夹紧到 [kMinSpeedMps, kMaxSpeedMps]；非有限值取下限
+    const float speed = std::isfinite(goal->speed)
+                            ? std::clamp(goal->speed, kMinSpeedMps, kMaxSpeedMps)
+                            : kMinSpeedMps;
+
+    // 开始新动作：清上次结果，把目标状态和速度交给 update() 的实时线程
     lift_done_.store(false);
     pending_status_.store(goal->status);
+    pending_speed_.store(speed);
 
     return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
 }
