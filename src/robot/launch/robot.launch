@@ -25,6 +25,9 @@
         args="earth_block_controller --controller-type earth_block/EarthBlockController --param-file $(find-pkg-share earth_block)/config/earth_block_controller.yaml"/>
 
   <node pkg="controller_manager" exec="spawner" output="screen"
+        args="sky_block_controller --controller-type sky_block/SkyBlockController --param-file $(find-pkg-share sky_block)/config/sky_block_controller.yaml"/>
+
+  <node pkg="controller_manager" exec="spawner" output="screen"
         args="photoelectric_broadcaster --controller-type photoelectric/PhotoelectricBroadcaster --param-file $(find-pkg-share photoelectric)/config/photoelectric_controller.yaml"/>
 
 </launch>

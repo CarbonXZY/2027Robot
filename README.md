@@ -30,6 +30,8 @@ R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ro
 | `leg` | 四条腿硬件接口 + `LegController`（自定义控制器 + 状态机） |
 | `earth_block` | 地块硬件接口 + `EarthBlockController`（自定义控制器 + 状态机） |
 | `earth_block_msgs` | 地块动作定义 `Command.action` |
+| `sky_block` | 天空方块硬件接口 + `SkyBlockController`（大臂/小臂/腕/夹爪 4 轴 + 状态机） |
+| `sky_block_msgs` | 天空方块动作定义 `Command.action` |
 | `photoelectric` | 光电开关链路：`SensorInterface`（收 4 路 0/1）+ Broadcaster（→ 话题） |
 | `robot` | 整机 bringup：URDF、launch |
 
@@ -57,7 +59,8 @@ R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ro
 |----|------|------|------|------|
 | 1 | 双向 | 底盘 | `ChassisTx` 4 轮目标速度 / `ChassisRx` 4 轮速度+位置 | tx 16 / rx 32 |
 | 2 | 双向 | 地块 | `EarthBlockTx` 导轨目标+气泵目标 / `EarthBlockRx` 电机反馈+气泵状态 | tx 6 / rx 10 |
-| 3 | 双向 | 腿 | `LegTx` 4 腿目标位置 / `LegRx` 4 腿速度+位置 | tx 16 / rx 32 |
+| 3 | 双向 | 腿 | `LegTx` 4 腿目标位置+平均速度 / `LegRx` 4 腿速度+位置 | tx 20 / rx 32 |
+| 4 | 双向 | 天空方块 | `SkyBlockTx` 大臂/小臂/腕/夹爪目标 / `SkyBlockRx` 三路电机反馈 | tx 16 / rx 24 |
 | 6 | 仅收 | 光电开关 | `PhotoelectricRx` 4 路 0/1 位掩码 | rx 1 |
 
 id 集中在 `shared_package/Middleware/mid_config.h` 的 `CommFrameId`，需与下位机固件约定一致。
@@ -90,7 +93,7 @@ ros2 launch robot robot.launch
 
 `robot.launch` 会拉起：`robot_state_publisher`、`ros2_control_node`（update_rate 100 Hz）、
 以及 `joint_state_broadcaster` / `mecanum_drive_controller` / `leg_controller` /
-`earth_block_controller` / `photoelectric_broadcaster` 五个 spawner。
+`earth_block_controller` / `photoelectric_broadcaster` / `sky_block_controller` 六个 spawner。
 
 ## 主要话题
 

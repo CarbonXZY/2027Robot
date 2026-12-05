@@ -1,0 +1,19 @@
+<!-- @author lyh  @date 2026-11-27  天空方块插件注册 -->
+<library path="sky_block_hardware">
+  <class name="sky_block/SkyBlockSystem"
+         type="sky_block::SkyBlockSystem"
+         base_class_type="hardware_interface::SystemInterface">
+    <description>
+      Sky block hardware interface (frame id=4, big arm / small arm / wrist servo / gripper).
+      Uses shared_package's Communication_Interface to read/write the MCU frame.
+    </description>
+  </class>
+
+  <class name="sky_block/SkyBlockController"
+         type="sky_block::SkyBlockController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>
+      Sky block controller with SkyBlockFsm (PICKUP / PLACE / HOME).
+    </description>
+  </class>
+</library>

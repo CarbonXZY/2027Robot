@@ -20,6 +20,7 @@ enum class CommFrameId : uint8_t
     kChassis       = 1,  // 底盘：下行目标轮速 16B / 上行轮反馈 32B，双向
     kEarthBlock    = 2,  // 地块：下行目标位置+气泵目标 6B / 上行电机反馈+气泵状态 10B，双向
     kLeg           = 3,  // 腿：  下行目标位置 16B / 上行关节反馈 32B，双向
+    kSkyBlock    = 4,  // 天空方块：下行四轴目标 16B / 上行三电机反馈 24B，双向
     // 4：天块，固件侧已占用，PC 侧暂无对应包
     // 5：遥控器已从协议中移除；代码保留在 src/Telecontrol，COLCON_IGNORE 排除编译
     kPhotoelectric = 6,  // 光电开关：仅上行，4 路 0/1 位掩码 1B（bit0..bit3）

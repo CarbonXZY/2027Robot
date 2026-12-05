@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<!-- @author lyh  @date 2026-11-27  天空方块动作接口包 -->
+<package format="3">
+  <name>sky_block_msgs</name>
+  <version>0.0.0</version>
+  <description>天空方块机构的动作定义（取块 / 放块 / 回收纳位）。</description>
+  <maintainer email="carbon@todo.todo">carbon</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <build_depend>rosidl_default_generators</build_depend>
+  <exec_depend>rosidl_default_runtime</exec_depend>
+
+  <member_of_group>rosidl_interface_packages</member_of_group>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
