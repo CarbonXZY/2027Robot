@@ -2,7 +2,7 @@
 
 R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ros2_control`。
 整车由一块 MCU 通过 USB-CDC 与 PC 相连，PC 上跑一个 `ros2_control_node`，
-把底盘、腿、地块、天空方块、遥控几条链路统一挂进 `ros2_control`，再通过标准控制器暴露成 ROS 2 话题。
+把底盘、腿、地块、光电开关等链路统一挂进 `ros2_control`，再通过标准控制器暴露成 ROS 2 话题。
 
 - 上位机只负责**指令下发与状态回读**，所有底层闭环（电机电流环/速度环）都在下位机固件里。
 - 上下位机之间只有一条 USB-CDC 链路，一根线上按帧 id 复用多个设备的收发。
@@ -19,7 +19,7 @@ R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ro
 
 中间层 `CommunicationInterface` 是整条链路的核心：上层硬件接口只绑定几个收发结构体，
 它负责打包成字节流、加 CRC、交给 USB；收到字节流时解包、校验、按 id 分发回结构体。
-**整个底盘/四条腿/一帧遥控各自是线上的一帧**，不是每个电机一个 id。
+**整个底盘/四条腿/地块/光电开关各自是线上的一帧**，不是每个电机一个 id。
 
 ## 目录结构
 
@@ -32,9 +32,12 @@ R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ro
 | `earth_block_msgs` | 地块动作定义 `Command.action` |
 | `sky_block` | 天空方块硬件接口 + `SkyBlockController`（大臂/小臂/腕/夹爪 4 轴 + 状态机） |
 | `sky_block_msgs` | 天空方块动作定义 `Command.action` |
-| `Telecontrol` | 遥控链路：`SensorInterface`（收帧）+ Broadcaster（→ 话题） |
-| `telecontrol_msgs` | 遥控消息定义 `RcState.msg` |
-| `robot` | 整机 bringup：URDF、launch、人机交互仲裁节点 |
+| `photoelectric` | 光电开关链路：`SensorInterface`（收 4 路 0/1）+ Broadcaster（→ 话题） |
+| `robot` | 整机 bringup：URDF、launch |
+
+> `Telecontrol` / `telecontrol_msgs` 的代码保留在 `src/` 下，但当前被 `COLCON_IGNORE` 排除：
+> 不编译、不安装、不启动，协议表里也不再保留 id 5。恢复时删掉两个 `COLCON_IGNORE`，
+> 把 `kTelecontrol` 加回 `mid_config.h`，并在 URDF/launch/package.xml 里补回 Telecontrol。
 
 ### shared_package 内部
 
@@ -58,9 +61,11 @@ R2 机器人的**上位机（PC 端）控制框架**，基于 ROS 2 Humble + `ro
 | 2 | 双向 | 地块 | `EarthBlockTx` 导轨目标+气泵目标 / `EarthBlockRx` 电机反馈+气泵状态 | tx 6 / rx 10 |
 | 3 | 双向 | 腿 | `LegTx` 4 腿目标位置+平均速度 / `LegRx` 4 腿速度+位置 | tx 20 / rx 32 |
 | 4 | 双向 | 天空方块 | `SkyBlockTx` 大臂/小臂/腕/夹爪目标 / `SkyBlockRx` 三路电机反馈 | tx 16 / rx 24 |
-| 5 | 仅收 | 遥控 | `TelecontrolRx` 摇杆/开关/链路状态 | rx 29 |
+| 6 | 仅收 | 光电开关 | `PhotoelectricRx` 4 路 0/1 位掩码 | rx 1 |
 
 id 集中在 `shared_package/Middleware/mid_config.h` 的 `CommFrameId`，需与下位机固件约定一致。
+id 4 为天块预留（固件侧已占用，PC 侧暂无对应包）。
+id 5 已从协议中移除（遥控器停用）；遥控器代码保留但不参与编译。
 
 ## 构建 / 运行
 
@@ -88,7 +93,7 @@ ros2 launch robot robot.launch
 
 `robot.launch` 会拉起：`robot_state_publisher`、`ros2_control_node`（update_rate 100 Hz）、
 以及 `joint_state_broadcaster` / `mecanum_drive_controller` / `leg_controller` /
-`earth_block_controller` / `sky_block_controller` 五个 spawner（遥控器节点当前不启动）。
+`earth_block_controller` / `photoelectric_broadcaster` / `sky_block_controller` 六个 spawner。
 
 ## 主要话题
 
@@ -96,7 +101,7 @@ ros2 launch robot robot.launch
 | ---- | ---- | ---- |
 | `/mecanum_drive_controller/reference_unstamped` | `geometry_msgs/Twist` | 底盘速度指令（vx 前后 / vy 横移 / wz 自转），上位机直接发这里 |
 | `/mecanum_drive_controller/odometry` | `nav_msgs/Odometry` | 底盘里程计 |
-| `/telecontrol/rc_state` | `telecontrol_msgs/RcState` | 遥控器状态（摇杆、开关、链路质量、failsafe）；当前 launch 默认不启动该广播器 |
+| `/photoelectric/state` | `std_msgs/UInt8MultiArray` | 4 路光电开关，`data[i]` 为第 i 路 0/1；下位机断链时静默不发布 |
 
 手动下发底盘速度：
 
@@ -105,20 +110,12 @@ ros2 topic pub /mecanum_drive_controller/reference_unstamped geometry_msgs/msg/T
   "{linear: {x: 0.2, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.0}}" -r 10
 ```
 
-## 人机交互仲裁（robot 包）
-
-`robot` 节点定时（`timer_period_ms`）按 SA 两位开关仲裁底盘听谁：
-
-- 遥控不在（无帧 / `failsafe`）→ 默认上位机模式：上位机活着就用上位机 Twist，否则发零。
-- 遥控健康时按 SA 区分：LOW = 遥控器摇杆；HIGH = 上位机（上位机失联则发零）；其余不存在档位一律发零。
-
-详见 [robot.hpp](src/robot/include/robot/robot.hpp)。
-
 ## 各模块文档
 
 - 通信中间件与线格式：[`src/shared_package/Middleware/README.md`](src/shared_package/Middleware/README.md)
 - USB-CDC 驱动：[`src/shared_package/Driver/usb_cdc/README.md`](src/shared_package/Driver/usb_cdc/README.md)
 - 底盘硬件接口：[`src/chassis/README.md`](src/chassis/README.md)
+- 光电开关接口：[`src/photoelectric/README.md`](src/photoelectric/README.md)
 
 ## License
 

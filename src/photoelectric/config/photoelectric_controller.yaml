@@ -1,0 +1,5 @@
+# PhotoelectricBroadcaster 配置（类型在 launch 里用 --controller-type 指定）
+photoelectric_broadcaster:
+  ros__parameters:
+    sensor_name: photoelectric
+    topic: /photoelectric/state

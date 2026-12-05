@@ -1,0 +1,19 @@
+<library path="photoelectric_hardware">
+  <class name="photoelectric/PhotoelectricSystem"
+         type="photoelectric::PhotoelectricSystem"
+         base_class_type="hardware_interface::SensorInterface">
+    <description>
+      Photoelectric sensor interface. Uses shared_package's Communication_Interface
+      to receive the 4-channel 0/1 bitmask frame from the MCU and export it as state interfaces.
+    </description>
+  </class>
+
+  <class name="photoelectric/PhotoelectricBroadcaster"
+         type="photoelectric::PhotoelectricBroadcaster"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>
+      Publishes the photoelectric switch state interfaces as std_msgs/UInt8MultiArray
+      while the MCU link is alive.
+    </description>
+  </class>
+</library>

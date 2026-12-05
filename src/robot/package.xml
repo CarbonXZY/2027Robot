@@ -17,7 +17,7 @@
   <exec_depend>leg</exec_depend>
   <exec_depend>earth_block</exec_depend>
   <exec_depend>sky_block</exec_depend>
-  <exec_depend>telecontrol</exec_depend>
+  <exec_depend>photoelectric</exec_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
