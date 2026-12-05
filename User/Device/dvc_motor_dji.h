@@ -541,6 +541,8 @@ namespace Device
 
         inline float GetOutput() const;
 
+        void ZeroEncoder();
+
         inline void SetFeedforwardOmega(float feedforward_omega);
         inline void SetFeedforwardCurrent(float feedforward_current);
 
@@ -577,6 +579,9 @@ namespace Device
         float feedback_current_ = 0.0f;
         float feedback_speed_ = 0.0f;
         float feedback_position_ = 0.0f;
+
+        // 位置零点偏移
+        float position_offset_ = 0.0f;
 
         bool initialized_ = false;
 
