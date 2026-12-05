@@ -24,10 +24,10 @@ constexpr float kMinAverageSpeed = 0.01F;
 // 运行阶段: 位置环 + 速度环
 constexpr Device::MotorDjiC620::Parameters kRunningParams = {
     .pid_position = {
-        .k_p = 20.0F, .k_i = 0.0F, .k_d = 0.0F
+        .k_p = 50.0F, .k_i = 0.0F, .k_d = 0.0F
     },
     .pid_omega = {
-        .k_p = 2.5F, .k_i = 0.0F, .k_d = 0.0F
+        .k_p = 3.5F, .k_i = 0.0F, .k_d = 0.0F
     },
 };
 
@@ -172,7 +172,8 @@ bool Leg::HomingStep()
         {
             motor_group_[i]->SetFeedforwardOmega(0.0f);
             motor_group_[i]->SetFeedforwardCurrent(0.0f);
-            motor_group_[i]->SetTargetPosition(offset_[i]);
+            // motor_group_[i]->SetTargetPosition(offset_[i]);
+            motor_group_[i]->SetTargetPosition(0.0f);
             continue;
         }
 
@@ -196,15 +197,20 @@ bool Leg::HomingStep()
         motor_group_[i]->SetFeedforwardOmega(0.0f);
         motor_group_[i]->SetFeedforwardCurrent(0.0f);
 
+        // Calibrate 的输出参数, 已不再使用
         float offset = 0.0f;
         if (motor_group_[i]->Calibrate(params, offset))
         {
-            offset_[i] = offset;
+            // offset_[i] = offset;   // 已改用 ZeroEncoder
             homing_done_[i] = true;
+
+            // 堵转点清零, 之后角度 0 即校准位置
+            motor_group_[i]->ZeroEncoder();
 
             // 立即退出速度模式, 在等待其他腿时保持当前位置
             motor_group_[i]->Init(Device::MotorControlMethod::kPosition, kRunningParams);
-            motor_group_[i]->SetTargetPosition(offset_[i]);
+            // motor_group_[i]->SetTargetPosition(offset_[i]);
+            motor_group_[i]->SetTargetPosition(0.0f);
         }
     }
 
@@ -221,13 +227,12 @@ void Leg::EnterRunning()
         motor_group_[i]->Init(Device::MotorControlMethod::kPosition, kRunningParams);
     }
 
-    // 校准位置对应高度 initial_height_: 平移零点, 使下限位读数等于 initial_height_。
-    // 校准期间的保持指令用的仍是原始堵转角度, 因此不会被提前抬起。
-    for (uint32_t i = 0; i < kMotorNum; i++)
-    {
-        offset_[i] -= initial_height_ * static_cast<float>(mechanical_.direction_sign[i]) /
-            mechanical_.equivalent_radius[i];
-    }
+    // 校准位置对应高度 initial_height_: 已由换算公式中的 initial_height_ 体现, 不再平移 offset_
+    // for (uint32_t i = 0; i < kMotorNum; i++)
+    // {
+    //     offset_[i] -= initial_height_ * static_cast<float>(mechanical_.direction_sign[i]) /
+    //         mechanical_.equivalent_radius[i];
+    // }
 
     // 重置运动状态 (目标 0, 即比校准点高 -initial_height_) 并刷新当前高度
     ResetMotion();
@@ -311,9 +316,11 @@ void Leg::UpdateData()
 {
     for (uint32_t i = 0; i < kMotorNum; i++)
     {
-        // 电机转角换算成齿条直线高度 (m)
-        const float height = (motor_group_[i]->GetNowAngle() - offset_[i]) *
-            mechanical_.direction_sign[i] * mechanical_.equivalent_radius[i];
+        // 电机转角换算成齿条直线高度 (m), 堵转点已由 ZeroEncoder 清零, 校准点对应 initial_height_
+        // const float height = (motor_group_[i]->GetNowAngle() - offset_[i]) *
+        //     mechanical_.direction_sign[i] * mechanical_.equivalent_radius[i];
+        const float height = motor_group_[i]->GetNowAngle() *
+            mechanical_.direction_sign[i] * mechanical_.equivalent_radius[i] + initial_height_;
 
         leg_height_[i] = height;
 
@@ -398,7 +405,8 @@ void Leg::CalculateOutput()
         // 高度 -> 电机转角, direction_sign 的逆等于自身
         const float ratio = static_cast<float>(mechanical_.direction_sign[i]) /
             mechanical_.equivalent_radius[i];
-        output_.position_real[i] = front_pos * ratio + offset_[i];
+        // output_.position_real[i] = front_pos * ratio + offset_[i];
+        output_.position_real[i] = (front_pos - initial_height_) * ratio;
         output_.speed_kff[i] = front_speed * ratio;
     }
 
@@ -406,7 +414,8 @@ void Leg::CalculateOutput()
     {
         const float ratio = static_cast<float>(mechanical_.direction_sign[i]) /
             mechanical_.equivalent_radius[i];
-        output_.position_real[i] = rear_pos * ratio + offset_[i];
+        // output_.position_real[i] = rear_pos * ratio + offset_[i];
+        output_.position_real[i] = (rear_pos - initial_height_) * ratio;
         output_.speed_kff[i] = rear_speed * ratio;
     }
 
@@ -585,8 +594,11 @@ void LegInteract::UsbSetTarget()
         SetTarget(0.5f * (tx_buffer_.position[0] + tx_buffer_.position[1]),
                   0.5f * (tx_buffer_.position[2] + tx_buffer_.position[3]));
 
-        // // 设置速度
-        // SetAverageSpeed(tx_buffer_.speed);
+#ifdef ACTION_NEW
+        // 设置速度
+        SetAverageSpeed(tx_buffer_.speed);
+#endif
+
     }
 }
 
@@ -604,8 +616,10 @@ void LegInteract::UsbFeedback()
     {
         const float direction = static_cast<float>(mechanical_.direction_sign[i]);
         const float radius   = mechanical_.equivalent_radius[i];
+        // rx_buffer_.motor[i].position =
+        //     direction * (motor_group_[i]->GetNowAngle() - offset_[i]) * radius;
         rx_buffer_.motor[i].position =
-            direction * (motor_group_[i]->GetNowAngle() - offset_[i]) * radius;
+            direction * motor_group_[i]->GetNowAngle() * radius + initial_height_;
         rx_buffer_.motor[i].velocity = direction * motor_group_[i]->GetNowOmega() * radius;
     }
     rx_buffer_.front_completion_flag = IsFrontMasterAxisDone();
