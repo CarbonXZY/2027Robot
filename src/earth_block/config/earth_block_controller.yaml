@@ -1,6 +1,13 @@
 # EarthBlockController 配置（类型在 launch 里用 --controller-type 指定）
-earth_block_controller:
+# 左右地块各一个控制器实例，共用同一个 ControllerInterface 插件
+earth_block_left_controller:
   ros__parameters:
-    joint: earth_block_motor_rail_joint
-    action_name: /earth_block/command
+    joint: earth_block_left_motor_rail_joint
+    action_name: /earth_block/left/command
+    command_timeout: 8.0
+
+earth_block_right_controller:
+  ros__parameters:
+    joint: earth_block_right_motor_rail_joint
+    action_name: /earth_block/right/command
     command_timeout: 8.0

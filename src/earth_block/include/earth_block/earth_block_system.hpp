@@ -4,7 +4,7 @@
  * @date    2026-11-19
  * @brief   地块机构：1 路 C610 导轨电机 + 2 路气泵
  *
- * 对应下位机固件 R2_Embedded 的 id=2 帧，线格式逐字节一致：
+ * 对应下位机固件 R2_Embedded 的 id=2（左地块）/ id=7（右地块）帧，线格式逐字节一致：
  *   下行 PC -> MCU：EarthBlockTx  6B  = float motor_position_mm + uint8 pump_target[2]
  *   上行 MCU -> PC：EarthBlockRx 10B  = MotorFeedbackFrame(velocity, position) + uint8 pump_status[2]
  *
@@ -88,7 +88,7 @@ enum class PumpStatus : uint8_t
  * 收发交给 shared_package 的 CommunicationInterface（绑定结构体后自动打包/解包），
  * 本类 read/write 只读写 tx_buffer_/rx_buffer_ 两个结构体。
  *
- * URDF 只声明一个电机 joint（earth_block_motor_rail_joint）；
+ * 左右地块各是一个独立的硬件实例，每个实例只声明一个电机 joint；
  * 两路气泵作为自定义接口挂在这个 joint 上：
  *   command: position / suction / air_rail
  *   state:   position / velocity / suction / air_rail
@@ -212,9 +212,9 @@ private:
         0.0,  // kPlace
     };
 
-    // 参数：joint / action_name / command_timeout
-    std::string joint_name_ = "earth_block_motor_rail_joint";
-    std::string action_name_ = "/earth_block/command";
+    // 参数：joint / action_name 必须由控制器配置显式给出，不能靠缺省值区分左右
+    std::string joint_name_;
+    std::string action_name_;
     double command_timeout_s_ = 8.0;
 
     // 状态接口读回来的值
@@ -273,7 +273,7 @@ private:
     void Suction_To_Position(double x);
     void Air_Rail_To_Position(double x);
 
-    // 当前状态是否到位（目前只调三个空实现）
+    // 当前状态是否到位
     bool IsActionFinished();
 
     // 到位判断：气泵比对反馈与目标并保持 pump_arrive_delay_ms_，导轨看位置/速度

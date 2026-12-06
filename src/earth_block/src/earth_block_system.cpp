@@ -88,15 +88,40 @@ std::vector<hardware_interface::CommandInterface> EarthBlockSystem::export_comma
  */
 CallbackReturn EarthBlockSystem::on_configure(const rclcpp_lifecycle::State &)
 {
+    // URDF 只配稳定的语义标识 left/right，协议 id 在这里映射，改 id 不用动 URDF
+    const auto side_it = info_.hardware_parameters.find("side");
+    if (side_it == info_.hardware_parameters.end())
+    {
+        RCLCPP_ERROR(rclcpp::get_logger("EarthBlockSystem"),
+                     "URDF 的 <hardware> 里必须显式配置 side（left / right）");
+        return CallbackReturn::ERROR;
+    }
+
+    Middleware::CommFrameId frame_id;
+    if (side_it->second == "left")
+    {
+        frame_id = Middleware::CommFrameId::kEarthBlockLeft;
+    }
+    else if (side_it->second == "right")
+    {
+        frame_id = Middleware::CommFrameId::kEarthBlockRight;
+    }
+    else
+    {
+        RCLCPP_ERROR(rclcpp::get_logger("EarthBlockSystem"),
+                     "side 只能是 left 或 right，URDF 里配的是 '%s'", side_it->second.c_str());
+        return CallbackReturn::ERROR;
+    }
+
     // 指向全局实例，整个地块绑成一帧：下行 tx_buffer_，上行 rx_buffer_
     communication_interface_ = &Middleware::g_usb_communication_interface;
 
     if (!communication_interface_->Register(
-            static_cast<uint8_t>(Middleware::CommFrameId::kEarthBlock),
+            static_cast<uint8_t>(frame_id),
             &tx_buffer_, &rx_buffer_, sizeof(tx_buffer_), sizeof(rx_buffer_)))
     {
         RCLCPP_ERROR(rclcpp::get_logger("EarthBlockSystem"), "绑定帧 id=%u 失败",
-                     static_cast<uint8_t>(Middleware::CommFrameId::kEarthBlock));
+                     static_cast<uint8_t>(frame_id));
         return CallbackReturn::ERROR;
     }
 
@@ -108,8 +133,9 @@ CallbackReturn EarthBlockSystem::on_configure(const rclcpp_lifecycle::State &)
         return CallbackReturn::ERROR;
     }
 
-    RCLCPP_INFO(rclcpp::get_logger("EarthBlockSystem"), "已绑定地块帧 id=%u（tx %zu 字节 / rx %zu 字节）",
-                static_cast<uint8_t>(Middleware::CommFrameId::kEarthBlock), sizeof(tx_buffer_), sizeof(rx_buffer_));
+    RCLCPP_INFO(rclcpp::get_logger("EarthBlockSystem"), "已绑定地块 side=%s 帧 id=%u（tx %zu 字节 / rx %zu 字节）",
+                side_it->second.c_str(), static_cast<uint8_t>(frame_id),
+                sizeof(tx_buffer_), sizeof(rx_buffer_));
     return CallbackReturn::SUCCESS;
 }
 
@@ -191,6 +217,15 @@ controller_interface::CallbackReturn EarthBlockController::on_init()
     joint_name_ = auto_declare<std::string>("joint", joint_name_);
     action_name_ = auto_declare<std::string>("action_name", action_name_);
     command_timeout_s_ = auto_declare<double>("command_timeout", command_timeout_s_);
+
+    // 左右地块靠这两项区分，缺省值会让两个实例都认领左地块，必须在参数里显式给出
+    if (joint_name_.empty() || action_name_.empty())
+    {
+        RCLCPP_ERROR(rclcpp::get_logger("EarthBlockController"),
+                     "地块控制器必须配置 joint 和 action_name（当前 joint='%s', action_name='%s'）",
+                     joint_name_.c_str(), action_name_.c_str());
+        return controller_interface::CallbackReturn::ERROR;
+    }
 
     fsm_.controller_ = this;
     fsm_.Init(static_cast<uint8_t>(EarthBlockStatus::kCount),

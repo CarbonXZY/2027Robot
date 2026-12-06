@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-地块键鼠控制 demo：终端里按 1 发 Pickup，按 2 发 Place，按 q 退出。
+地块键鼠控制 demo：终端里单键触发左右地块的 Pickup / Place，按 q 退出。
 
-用法（先 source 工作空间，并让 earth_block_controller 处于 active）：
+用法（先 source 工作空间，并让左右 earth_block 控制器都处于 active）：
     source install/setup.bash
     python3 test/earth_block_keyboard_demo.py
 
@@ -10,7 +10,8 @@
 - 单键触发，不需要回车（Linux termios cbreak 模式）。
 - PICKUP：status=1，走 kPick -> kUp。
 - PLACE ：status=0，走 kPlace -> kInit。
-- 上一条 action 未结束时，新按键会被 demo 忽略；服务端也会用 busy 拒绝。
+- 左右地块各自独立：键 1/2 控制左地块，键 3/4 控制右地块。
+- 同侧上一条 action 未结束时，新按键会被 demo 忽略；服务端也会用 busy 拒绝。
 """
 import sys
 import termios
@@ -23,56 +24,77 @@ from rclpy.node import Node
 
 from earth_block_msgs.action import Command
 
-ACTION_NAME = "/earth_block/command"
+SIDE_LEFT = "left"
+SIDE_RIGHT = "right"
+SIDES = (SIDE_LEFT, SIDE_RIGHT)
+
+ACTION_NAMES = {
+    SIDE_LEFT: "/earth_block/left/command",
+    SIDE_RIGHT: "/earth_block/right/command",
+}
 
 PLACE = 0
 PICKUP = 1
-ACTION_NAMES = {PLACE: "PLACE", PICKUP: "PICKUP"}
+COMMAND_NAMES = {PLACE: "PLACE", PICKUP: "PICKUP"}
 
 
 class EarthBlockKeyboardDemo(Node):
     def __init__(self):
         super().__init__("earth_block_keyboard_demo")
-        self.client = ActionClient(self, Command, ACTION_NAME)
+        self.clients = {
+            side: ActionClient(self, Command, ACTION_NAMES[side]) for side in SIDES
+        }
         self._lock = threading.Lock()
-        self._busy = False
+        self._busy = {side: False for side in SIDES}
 
     def wait_for_server(self):
-        print(f"等待 action server {ACTION_NAME} ...")
-        while rclpy.ok() and not self.client.wait_for_server(timeout_sec=0.5):
-            pass
+        for side in SIDES:
+            name = ACTION_NAMES[side]
+            print(f"等待 {side} action server {name} ...")
+            while rclpy.ok() and not self.clients[side].wait_for_server(timeout_sec=0.5):
+                pass
         if rclpy.ok():
-            print("action server 就绪")
+            print("左右 action server 均就绪")
 
-    def send(self, status):
+    def send(self, side, status):
         with self._lock:
-            if self._busy:
-                print(f"[跳过] 上一条 action 还没结束，不能发 {ACTION_NAMES[status]}")
+            if self._busy[side]:
+                print(
+                    f"[跳过] {side} 上一条 action 还没结束，"
+                    f"不能发 {COMMAND_NAMES[status]}"
+                )
                 return
-            self._busy = True
+            self._busy[side] = True
 
         goal = Command.Goal()
         goal.status = status
-        print(f"发送 {ACTION_NAMES[status]} (status={status})")
-        future = self.client.send_goal_async(goal)
-        future.add_done_callback(self._goal_response)
+        print(f"发送 {side} {COMMAND_NAMES[status]} (status={status})")
+        future = self.clients[side].send_goal_async(goal)
+        future.add_done_callback(lambda f: self._goal_response(f, side))
 
-    def _goal_response(self, future):
+    def _goal_response(self, future, side):
         goal_handle = future.result()
         if not goal_handle.accepted:
-            print("[拒绝] goal 被服务端拒绝（可能 busy，或当前状态不允许该动作）")
+            print(
+                f"[拒绝] {side} goal 被服务端拒绝"
+                "（可能 busy，或当前状态不允许该动作）"
+            )
             with self._lock:
-                self._busy = False
+                self._busy[side] = False
             return
 
-        print("[接受] 等待 result ...")
-        goal_handle.get_result_async().add_done_callback(self._result)
+        print(f"[接受] {side} 等待 result ...")
+        goal_handle.get_result_async().add_done_callback(
+            lambda f: self._result(f, side)
+        )
 
-    def _result(self, future):
+    def _result(self, future, side):
         result = future.result().result
-        print(f"[结果] success={result.success}, message='{result.message}'")
+        print(
+            f"[结果] {side} success={result.success}, message='{result.message}'"
+        )
         with self._lock:
-            self._busy = False
+            self._busy[side] = False
 
 
 def main():
@@ -93,8 +115,10 @@ def main():
 
     print()
     print("地块控制 demo（单键，无需回车）：")
-    print("  1 = PICKUP  (Pick + Up)")
-    print("  2 = PLACE   (Place + Init)")
+    print("  1 = 左地块 PICKUP  (Pick + Up)")
+    print("  2 = 左地块 PLACE   (Place + Init)")
+    print("  3 = 右地块 PICKUP  (Pick + Up)")
+    print("  4 = 右地块 PLACE   (Place + Init)")
     print("  q = 退出")
     print()
 
@@ -105,9 +129,13 @@ def main():
         while rclpy.ok():
             key = sys.stdin.read(1)
             if key == "1":
-                node.send(PICKUP)
+                node.send(SIDE_LEFT, PICKUP)
             elif key == "2":
-                node.send(PLACE)
+                node.send(SIDE_LEFT, PLACE)
+            elif key == "3":
+                node.send(SIDE_RIGHT, PICKUP)
+            elif key == "4":
+                node.send(SIDE_RIGHT, PLACE)
             elif key in ("q", "Q"):
                 print("退出")
                 break

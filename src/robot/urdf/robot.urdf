@@ -178,20 +178,45 @@
     </joint>
   </ros2_control>
 
-  <!-- ========== 地块 Earth Block：1 个电机导轨 + 2 路气泵 ========== -->
-  <link name="earth_block_motor_rail"/>
-  <joint name="earth_block_motor_rail_joint" type="fixed">
+  <!-- ========== 地块 Earth Block（左）：1 个电机导轨 + 2 路气泵 ========== -->
+  <link name="earth_block_left_motor_rail"/>
+  <joint name="earth_block_left_motor_rail_joint" type="fixed">
     <parent link="base_link"/>
-    <child link="earth_block_motor_rail"/>
+    <child link="earth_block_left_motor_rail"/>
   </joint>
 
-  <ros2_control name="EarthBlockSystem" type="system">
+  <ros2_control name="EarthBlockLeftSystem" type="system">
     <hardware>
       <plugin>earth_block/EarthBlockSystem</plugin>
+      <param name="side">left</param>
     </hardware>
 
-    <!-- URDF 只声明一个电机 joint；两路气泵作为自定义接口挂在这个 joint 上 -->
-    <joint name="earth_block_motor_rail_joint">
+    <!-- 每个地块只声明一个电机 joint；两路气泵作为自定义接口挂在这个 joint 上 -->
+    <joint name="earth_block_left_motor_rail_joint">
+      <command_interface name="position"/>
+      <command_interface name="suction"/>
+      <command_interface name="air_rail"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+      <state_interface name="suction"/>
+      <state_interface name="air_rail"/>
+    </joint>
+  </ros2_control>
+
+  <!-- ========== 地块 Earth Block（右）：帧格式与左侧相同，id=7 ========== -->
+  <link name="earth_block_right_motor_rail"/>
+  <joint name="earth_block_right_motor_rail_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="earth_block_right_motor_rail"/>
+  </joint>
+
+  <ros2_control name="EarthBlockRightSystem" type="system">
+    <hardware>
+      <plugin>earth_block/EarthBlockSystem</plugin>
+      <param name="side">right</param>
+    </hardware>
+
+    <joint name="earth_block_right_motor_rail_joint">
       <command_interface name="position"/>
       <command_interface name="suction"/>
       <command_interface name="air_rail"/>
@@ -266,72 +291,8 @@
     </joint>
   </ros2_control>
 
-  <!-- ========== 天空方块 Sky Block：大臂、小臂、腕部舵机、夹爪 ========== -->
-  <!-- joint 类型按实际运动方式声明；<limit> 数值沿用接口的原生单位（mm / deg /
-       归一化），仅作建模元数据，ros2_control 与 joint_state_broadcaster 不换算。 -->
-  <link name="sky_block_big_arm_link"/>
-  <link name="sky_block_small_arm_link"/>
-  <link name="sky_block_wrist_link"/>
-  <link name="sky_block_gripper_link"/>
-
-  <joint name="sky_block_big_arm_joint" type="prismatic">
-    <parent link="base_link"/>
-    <child link="sky_block_big_arm_link"/>
-    <origin xyz="0 0 0" rpy="0 0 0"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="0.0" upper="390.0" effort="10.0" velocity="500.0"/>
-  </joint>
-  <joint name="sky_block_small_arm_joint" type="revolute">
-    <parent link="sky_block_big_arm_link"/>
-    <child link="sky_block_small_arm_link"/>
-    <origin xyz="0 0 0" rpy="0 0 0"/>
-    <axis xyz="0 1 0"/>
-    <limit lower="-60.0" upper="150.0" effort="10.0" velocity="900.0"/>
-  </joint>
-  <joint name="sky_block_wrist_joint" type="revolute">
-    <parent link="sky_block_small_arm_link"/>
-    <child link="sky_block_wrist_link"/>
-    <origin xyz="0 0 0" rpy="0 0 0"/>
-    <axis xyz="0 1 0"/>
-    <limit lower="0.0" upper="1.0" effort="5.0" velocity="1.0"/>
-  </joint>
-  <joint name="sky_block_gripper_joint" type="prismatic">
-    <parent link="sky_block_wrist_link"/>
-    <child link="sky_block_gripper_link"/>
-    <origin xyz="0 0 0" rpy="0 0 0"/>
-    <axis xyz="1 0 0"/>
-    <limit lower="0.0" upper="60.0" effort="10.0" velocity="480.0"/>
-  </joint>
-
-  <ros2_control name="SkyBlockSystem" type="system">
-    <hardware>
-      <plugin>sky_block/SkyBlockSystem</plugin>
-    </hardware>
-
-    <joint name="sky_block_big_arm_joint">
-      <command_interface name="position"/>
-      <state_interface name="position"/>
-      <state_interface name="velocity"/>
-    </joint>
-    <joint name="sky_block_small_arm_joint">
-      <command_interface name="position"/>
-      <state_interface name="position"/>
-      <state_interface name="velocity"/>
-    </joint>
-    <joint name="sky_block_wrist_joint">
-      <command_interface name="position"/>
-      <state_interface name="position"/>
-      <state_interface name="velocity"/>
-    </joint>
-    <joint name="sky_block_gripper_joint">
-      <command_interface name="position"/>
-      <state_interface name="position"/>
-      <state_interface name="velocity"/>
-    </joint>
-  </ros2_control>
-
   <!-- ========== 光电开关 Photoelectric：4 路 0/1 ========== -->
-  <ros2_control name="PhotoelectricSystem" type="sensor">]
+  <ros2_control name="PhotoelectricSystem" type="sensor">
     <hardware>
       <plugin>photoelectric/PhotoelectricSystem</plugin>
     </hardware>
