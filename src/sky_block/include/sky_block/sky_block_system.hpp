@@ -235,10 +235,10 @@ private:
     static constexpr double kBigArmExtendMm = 340.0;  ///< 伸出（护球/夹球/抬球/抬天空/放天空）
 
     static constexpr double kSmallArmStowDeg = 90.0;  ///< 收纳
-    static constexpr double kSmallArmLevelDeg = 0.0;  ///< 水平
+    static constexpr double kSmallArmLevelDeg = -22.0;  ///< 水平往下一点
     static constexpr double kSmallArmLiftDeg = 45.0;  ///< 抬球
 
-    static constexpr double kWristSafePosition = 0.5; ///< 舵机安全位
+    static constexpr double kWristSafePosition = 0.46; ///< 舵机安全位
 
     static constexpr double kGripperOpenMm = 0.0;     ///< 张开
     static constexpr double kGripperBallMm = 35.0;    ///< 夹球
@@ -317,7 +317,7 @@ private:
     // 每拍写给命令接口的目标
     double target_big_arm_mm_ = 0.0;
     double target_small_arm_deg_ = 0.0;
-    double target_wrist_ = 0.5;
+    double target_wrist_ = 0.46;
     double target_gripper_mm_ = 0.0;
 
     /**
