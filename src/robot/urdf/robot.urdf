@@ -291,6 +291,7 @@
     </joint>
   </ros2_control>
 
+
   <!-- ========== 光电开关 Photoelectric：4 路 0/1 ========== -->
   <ros2_control name="PhotoelectricSystem" type="sensor">
     <hardware>

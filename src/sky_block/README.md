@@ -89,16 +89,17 @@ URDF 里声明 4 个 joint，`joint_state_broadcaster` 会把它们发布到 `/j
 
 | 状态 | 中文 | 大臂 mm | 小臂 deg | 舵机 | 夹爪 mm |
 | --- | --- | --- | --- | --- | --- |
-| `kInit` | 收纳 | 0 | 90 | 0.5 | 0 |
-| `kGuardBall` | 护球 | 340 | 0 | 0.5 | 0 |
-| `kGripBall` | 夹球 | 340 | 0 | 0.5 | 35 |
-| `kLiftBall` | 抬球 | 340 | 45 | 0.5 | 35 |
-| `kPrepareSky` | 预备夹天空 | 0 | 0 | 0.5 | 0 |
-| `kGripSky` | 夹天空 | 0 | 0 | 0.5 | 15 |
-| `kLiftSky` | 抬天空 | 340 | 0 | 0.5 | 15 |
-| `kReleaseSky` | 放天空 | 340 | 0 | 0.5 | 0 |
+| `kInit` | 收纳 | 0 | 90 | 0.46 | 0 |
+| `kGuardBall` | 护球 | 340 | -22 | 0.46 | 0 |
+| `kGripBall` | 夹球 | 340 | -22 | 0.46 | 35 |
+| `kLiftBall` | 抬球 | 340 | 45 | 0.46 | 35 |
+| `kPrepareSky` | 预备夹天空 | 0 | -22 | 0.46 | 0 |
+| `kGripSky` | 夹天空 | 0 | -22 | 0.46 | 15 |
+| `kLiftSky` | 抬天空 | 340 | -22 | 0.46 | 15 |
+| `kReleaseSky` | 放天空 | 340 | -22 | 0.46 | 0 |
 
-- 舵机所有状态都放在安全位 **0.5**（与固件 `Wrist_Safe_Position` 一致）。
+- 舵机所有状态都放在安全位 **0.46**；固件 `Wrist_Safe_Position` 目前仍是 0.5，
+  如需上电初始位也一致，需要同步修改固件。
 - 夹爪约定：**0 = 张开，15/35 = 夹紧位，数值越大越闭合**。
 - 表中的数值在 `sky_block_system.hpp` 里用命名常量集中定义
   （`kBigArmStowMm`、`kBigArmExtendMm`、`kSmallArmStowDeg`、`kGripperBallMm` 等），
