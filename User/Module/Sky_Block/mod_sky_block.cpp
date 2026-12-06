@@ -14,6 +14,12 @@
 namespace Module
 {
 
+/**
+ * @brief 构造: 只绑定电机句柄, 不做硬件初始化
+ * @param big_arm 大臂电机(C610)
+ * @param small_arm 小臂电机(C620)
+ * @param gripper 夹爪电机(C610)
+ */
 SkyBlock::SkyBlock(
     Device::MotorDjiC610 &big_arm,
     Device::MotorDjiC620 &small_arm,
@@ -24,10 +30,16 @@ SkyBlock::SkyBlock(
 {
 }
 
+/**
+ * @brief 初始化: 校验硬件, 记录初始偏移, 电机置电流 0, 启动舵机 PWM, 然后开始三轴找限位
+ * @param hardware 手腕舵机硬件绑定
+ * @return true 初始化成功并已启动找限位; false 参数或电机对象无效
+ */
 bool SkyBlock::Init(const HardwareConfig &hardware)
 {
     Initialized = false;
 
+    // 舵机参数与三路电机对象都必须有效
     if (hardware.Wrist_Timer == nullptr ||
         hardware.Wrist_Channel == 0 ||
         hardware.Wrist_Min_Pulse_Us >= hardware.Wrist_Max_Pulse_Us ||
@@ -42,18 +54,22 @@ bool SkyBlock::Init(const HardwareConfig &hardware)
     }
 
     Hardware = hardware;
+    // 方向符号归一化成 ±1
     BigArm.Direction_Sign = BigArm.Direction_Sign >= 0.0f ? 1.0f : -1.0f;
     SmallArm.Direction_Sign = SmallArm.Direction_Sign >= 0.0f ? 1.0f : -1.0f;
     Gripper.Direction_Sign = Gripper.Direction_Sign >= 0.0f ? 1.0f : -1.0f;
 
+    // 清空运行状态
     BigArm_State = {};
     SmallArm_State = {};
     Gripper_State = {};
 
+    // 先记一份当前角度, 找限位完成后会被堵转点覆盖
     BigArm_State.Offset_Rad = big_arm_->GetPosition();
     SmallArm_State.Offset_Rad = small_arm_->GetPosition();
     Gripper_State.Offset_Rad = gripper_->GetPosition();
 
+    // 找限位前先让电机不出力
     big_arm_->SetControlMethod(Device::MotorControlMethod::kCurrent);
     big_arm_->SetTargetCurrent(0.0f);
     small_arm_->SetControlMethod(Device::MotorControlMethod::kCurrent);
@@ -82,6 +98,11 @@ bool SkyBlock::Init(const HardwareConfig &hardware)
     return true;
 }
 
+/**
+ * @brief 设定大臂目标高度, 超界钳制
+ * @param height_mm 目标高度, mm
+ * @return true 已接受
+ */
 bool SkyBlock::Move_BigArm_To(float height_mm)
 {
     if (!Initialized || !std::isfinite(height_mm))
@@ -98,6 +119,11 @@ bool SkyBlock::Move_BigArm_To(float height_mm)
     return true;
 }
 
+/**
+ * @brief 设定小臂目标角度, 超界钳制
+ * @param angle_deg 目标角度, deg, 水平为 0
+ * @return true 已接受
+ */
 bool SkyBlock::Move_SmallArm_To(float angle_deg)
 {
     if (!Initialized || !std::isfinite(angle_deg))
@@ -114,6 +140,11 @@ bool SkyBlock::Move_SmallArm_To(float angle_deg)
     return true;
 }
 
+/**
+ * @brief 设定手腕舵机归一化位置, 超界钳制
+ * @param normalized_position 0 对应最小脉宽, 1 对应最大脉宽
+ * @return true 已接受
+ */
 bool SkyBlock::Set_Wrist_Position(float normalized_position)
 {
     if (!Initialized || !std::isfinite(normalized_position))
@@ -128,6 +159,11 @@ bool SkyBlock::Set_Wrist_Position(float normalized_position)
     return true;
 }
 
+/**
+ * @brief 设定夹爪目标位置, 超界钳制
+ * @param position_mm 目标位置, mm
+ * @return true 已接受
+ */
 bool SkyBlock::Move_Gripper_To(float position_mm)
 {
     if (!Initialized || !std::isfinite(position_mm))
@@ -144,6 +180,10 @@ bool SkyBlock::Move_Gripper_To(float position_mm)
     return true;
 }
 
+/**
+ * @brief 三轴同时进入找限位; 小臂临时切换校准速度环 kp
+ * @return true 已进入找限位
+ */
 bool SkyBlock::Calibrate_All()
 {
     if (!Initialized)
@@ -170,6 +210,10 @@ bool SkyBlock::Calibrate_All()
     Gripper_State.Control_Enabled = false;
     return true;
 }
+
+/**
+ * @brief 停止找限位与控制: 三路电机切电流 0, 手腕回安全位
+ */
 void SkyBlock::Stop_All()
 {
     if (!Initialized)
@@ -200,11 +244,17 @@ void SkyBlock::Stop_All()
     Wrist_Servo.Set_Normalized_Position(Hardware.Wrist_Safe_Position);
 }
 
+/**
+ * @brief 1ms 入口, 转交交互层(目标 -> 计算 -> 反馈)
+ */
 void SkyBlock::TimCalculate1msCallback()
 {
     interact_.TimCalculate1msCallback();
 }
 
+/**
+ * @brief 100ms 入口: 三路电机掉线检测
+ */
 void SkyBlock::TimAlive100msCallback()
 {
     big_arm_->Tim100msAlivePeriodElapsedCallback();
@@ -212,6 +262,9 @@ void SkyBlock::TimAlive100msCallback()
     gripper_->Tim100msAlivePeriodElapsedCallback();
 }
 
+/**
+ * @brief 1ms 主计算: 更新反馈 -> 找限位 -> 重力补偿 -> 下发目标
+ */
 void SkyBlock::Calculate()
 {
     if (!Initialized)
@@ -221,6 +274,7 @@ void SkyBlock::Calculate()
 
     Update_Feedback();
 
+    // 哪个轴在找限位就推进哪个轴, 与其它轴互不影响
     if (BigArm_State.Calibration_Active)
     {
         Update_BigArm_Calibration();
@@ -238,6 +292,9 @@ void SkyBlock::Calculate()
     Calculate_Motors();
 }
 
+/**
+ * @brief 刷新三路电机反馈并换算成本模块的工程单位
+ */
 void SkyBlock::Update_Feedback()
 {
     big_arm_->UpdateFeedback();
@@ -248,6 +305,9 @@ void SkyBlock::Update_Feedback()
     Update_Gripper_Feedback();
 }
 
+/**
+ * @brief 大臂: 相对零点角度 -> mm
+ */
 void SkyBlock::Update_BigArm_Feedback()
 {
     BigArm_State.Current_Rad =
@@ -261,28 +321,33 @@ void SkyBlock::Update_BigArm_Feedback()
         BigArm_State.Current_Speed_Radps * BigArm.Mm_Per_Motor_Rad;
 }
 
+/**
+ * @brief 小臂: 相对堵转点角度 + Stop_Angle_Deg -> 关节角
+ */
 void SkyBlock::Update_SmallArm_Feedback()
 {
-    const float raw_position = small_arm_->GetPosition();
-    const float wrapped_motor_rad =
-        std::remainder(
-            raw_position - SmallArm.Coordinate_Zero_Raw_Rad,
-            2.0f * PI);
+    // 与大臂/夹爪一致: 相对校准堵转点 Offset_Rad 求增量, 本上电周期内自洽;
+    // 堵转点对应的关节角度为 Stop_Angle_Deg, 据此还原绝对关节坐标
     const float motor_relative_rad =
-        wrapped_motor_rad * SmallArm.Direction_Sign;
+        (small_arm_->GetPosition() - SmallArm_State.Offset_Rad) *
+        SmallArm.Direction_Sign;
     const float motor_relative_speed_radps =
         small_arm_->GetSpeed() * SmallArm.Direction_Sign;
     const float arm_rad_per_motor_rad =
         SmallArm.Arm_Deg_Per_Motor_Rad * PI / 180.0f;
+    const float stop_angle_rad = SmallArm.Stop_Angle_Deg * PI / 180.0f;
 
     SmallArm_State.Current_Rad = motor_relative_rad;
     SmallArm_State.Current_Speed_Radps = motor_relative_speed_radps;
     SmallArm_State.Current_Output =
-        motor_relative_rad * arm_rad_per_motor_rad;
+        motor_relative_rad * arm_rad_per_motor_rad + stop_angle_rad;
     SmallArm_State.Current_Speed_Output =
         motor_relative_speed_radps * arm_rad_per_motor_rad;
 }
 
+/**
+ * @brief 夹爪: 相对零点角度 -> mm
+ */
 void SkyBlock::Update_Gripper_Feedback()
 {
     Gripper_State.Current_Rad =
@@ -296,6 +361,9 @@ void SkyBlock::Update_Gripper_Feedback()
         Gripper_State.Current_Speed_Radps * Gripper.Mm_Per_Motor_Rad;
 }
 
+/**
+ * @brief 重力补偿: 大臂恒定前馈, 小臂按 cos(关节角) 前馈, 均只在已校准且非找限位时输出
+ */
 void SkyBlock::Apply_Gravity_Compensation()
 {
     const float big_arm_current =
@@ -316,11 +384,13 @@ void SkyBlock::Apply_Gravity_Compensation()
     small_arm_->SetFeedforwardCurrent(small_arm_current);
 }
 
+/**
+ * @brief 三轴全程位置环: 校准完成后只下发位置目标, 运行期不再切换控制环路
+ *        接近速度由电机 pid_position.out_max 限制, 接近目标时按 k_p 线性减速;
+ *        找限位阶段不在这里设模式, 由电机 Calibrate() 用速度环完成
+ */
 void SkyBlock::Calculate_Motors()
 {
-    // 全程位置环: 校准完成后只下发位置目标, 运行期不再切换控制环路
-    // (接近速度由电机 pid_position.out_max 限制, 接近目标时按 k_p 线性减速)
-    // 找限位阶段不在这里设模式, 由电机 Calibrate() 用速度环完成
 
     if (!BigArm_State.Calibration_Active &&
         BigArm_State.Control_Enabled &&
@@ -341,16 +411,12 @@ void SkyBlock::Calculate_Motors()
     {
         const float arm_rad_per_motor_rad =
             SmallArm.Arm_Deg_Per_Motor_Rad * PI / 180.0f;
-        const float current_raw_position = small_arm_->GetPosition();
-        const float current_wrapped_motor_rad =
-            std::remainder(
-                current_raw_position - SmallArm.Coordinate_Zero_Raw_Rad,
-                2.0f * PI);
-        const float zero_raw_near_current =
-            current_raw_position - current_wrapped_motor_rad;
+        const float stop_angle_rad = SmallArm.Stop_Angle_Deg * PI / 180.0f;
+        // 目标关节角 -> 相对堵转点的电机增量
         const float target_rad =
-            zero_raw_near_current +
-            SmallArm.Direction_Sign * SmallArm_State.Target_Output /
+            SmallArm_State.Offset_Rad +
+            SmallArm.Direction_Sign *
+                (SmallArm_State.Target_Output - stop_angle_rad) /
                 arm_rad_per_motor_rad;
 
         small_arm_->SetControlMethod(Device::MotorControlMethod::kPosition);
@@ -375,6 +441,10 @@ void SkyBlock::Calculate_Motors()
     gripper_->Calculate();
 }
 
+/**
+ * @brief 大臂找限位: 完成后 Offset_Rad 即堵转点, 目标置 0
+ * @return true 本拍完成找限位
+ */
 bool SkyBlock::Update_BigArm_Calibration()
 {
     if (!big_arm_->Calibrate(BigArm.Calibration, BigArm_State.Offset_Rad))
@@ -389,6 +459,10 @@ bool SkyBlock::Update_BigArm_Calibration()
     return true;
 }
 
+/**
+ * @brief 小臂找限位: 完成后恢复速度环 kp, Offset_Rad 即堵转点, 目标取当前角度
+ * @return true 本拍完成找限位
+ */
 bool SkyBlock::Update_SmallArm_Calibration()
 {
     if (!small_arm_->Calibrate(SmallArm.Calibration, SmallArm_State.Offset_Rad))
@@ -400,12 +474,16 @@ bool SkyBlock::Update_SmallArm_Calibration()
     SmallArm_State.Calibrated = true;
     SmallArm_State.Calibration_Active = false;
     Update_SmallArm_Feedback();
-    // 水平坐标零点与校准端点独立，校准结束后原地保持。
+    // 零点即校准端点: 校准结束后目标取当前角度(约 0), 原地保持。
     SmallArm_State.Target_Output = SmallArm_State.Current_Output;
     SmallArm_State.Control_Enabled = true;
     return true;
 }
 
+/**
+ * @brief 夹爪找限位: 完成后 Offset_Rad 即堵转点, 目标置 0
+ * @return true 本拍完成找限位
+ */
 bool SkyBlock::Update_Gripper_Calibration()
 {
     if (!gripper_->Calibrate(Gripper.Calibration, Gripper_State.Offset_Rad))
@@ -420,6 +498,10 @@ bool SkyBlock::Update_Gripper_Calibration()
     return true;
 }
 
+/**
+ * @brief 绑定所属天块并注册通信帧
+ * @param sky_block 所属天块对象
+ */
 void SkyBlockInteract::Init(SkyBlock *sky_block)
 {
     sky_block_ = sky_block;
@@ -431,6 +513,9 @@ void SkyBlockInteract::Init(SkyBlock *sky_block)
     UsbRegister();
 }
 
+/**
+ * @brief 1ms 入口: 下发目标 -> 天块计算 -> 回传反馈
+ */
 void SkyBlockInteract::TimCalculate1msCallback()
 {
     if (sky_block_ == nullptr)
@@ -443,6 +528,9 @@ void SkyBlockInteract::TimCalculate1msCallback()
     UsbFeedback();
 }
 
+/**
+ * @brief 注册天块的上下行帧(帧 id = CommFrameId::kSkyBlock)
+ */
 void SkyBlockInteract::UsbRegister()
 {
     Middleware::g_usb_communication_interface.Register(
@@ -453,6 +541,9 @@ void SkyBlockInteract::UsbRegister()
         static_cast<uint8_t>(sizeof(tx_buffer_)));
 }
 
+/**
+ * @brief 把 tx_buffer_ 的四路目标写入天块, 每拍一次, 不做去重
+ */
 void SkyBlockInteract::UsbSetTarget()
 {
     // 每拍无条件下发, 不做去重缓存; 非法值和限幅由各 Move_* / Set_Wrist_Position 内部处理
@@ -462,6 +553,9 @@ void SkyBlockInteract::UsbSetTarget()
     sky_block_->Move_Gripper_To(tx_buffer_.gripper_target_mm);
 }
 
+/**
+ * @brief 把天块反馈写入 rx_buffer_; 三轴未全部校准前不填
+ */
 void SkyBlockInteract::UsbFeedback()
 {
     // 校准完成前反馈零点还会被改写，位置没有意义；先不填，上位机看到的就是 0。

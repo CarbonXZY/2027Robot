@@ -19,7 +19,7 @@
 #include "alg_interpolator.h"
 #include "dvc_motor_dji.h"
 
-// #define ACTION_NEW      
+#define ACTION_NEW      
 
 namespace Module
 {

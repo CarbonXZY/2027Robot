@@ -211,7 +211,7 @@ void Tim1msCallback()
 
 void TaskInit()
 {
-    HAL_Delay(1000);
+    HAL_Delay(3000);
 
     // 板级上电：打开 DC5(5V)，两路 DC24 保持关闭
     Driver::BspInit(Driver::kDc24LOff | Driver::kDc24ROff | Driver::kDc5On, 0.0f, 0.0f);
