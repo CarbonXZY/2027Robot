@@ -65,14 +65,14 @@ QUIT_COMMAND = "0"
 # 中的 big_arm_target_ / small_arm_target_ / wrist_target_ / gripper_target_ 保持一致。
 MENU = """
 支持的指令（顺序：大臂mm / 小臂deg / 舵机0~1 / 夹爪mm，0=张开）：
-  1) INIT         收纳            0 / 90 / 0.5 / 0
-  2) GUARD_BALL   护球          340 /  0 / 0.5 / 0
-  3) GRIP_BALL    夹球          340 /  0 / 0.5 / 35
-  4) LIFT_BALL    抬球          340 / 45 / 0.5 / 35
-  5) PREPARE_SKY  预备夹天空      0 /  0 / 0.5 / 0
-  6) GRIP_SKY     夹天空          0 /  0 / 0.5 / 15
-  7) LIFT_SKY     抬天空        340 /  0 / 0.5 / 15
-  8) RELEASE_SKY  放天空        340 /  0 / 0.5 / 0
+  1) INIT         收纳            0 / 90 / 0.46 / 0
+  2) GUARD_BALL   护球          340 / -22 / 0.46 / 0
+  3) GRIP_BALL    夹球          340 / -22 / 0.46 / 35
+  4) LIFT_BALL    抬球          340 / 45 / 0.46 / 35
+  5) PREPARE_SKY  预备夹天空      0 / -22 / 0.46 / 0
+  6) GRIP_SKY     夹天空          0 / -22 / 0.46 / 15
+  7) LIFT_SKY     抬天空        340 / -22 / 0.46 / 15
+  8) RELEASE_SKY  放天空        340 / -22 / 0.46 / 0
   0) quit         退出
 注意：目标值需与 sky_block_system.hpp 的四个目标数组保持一致。
 """

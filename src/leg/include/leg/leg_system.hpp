@@ -192,6 +192,7 @@ private:
         {0.3f, 0.3f, 0.0f, 0.0f}, // Lift_Front
         {0.0f, 0.0f, 0.3f, 0.3f}, // Lift_Back
         {0.3f, 0.3f, 0.3f, 0.3f}, // Lift_All
+        // {0.4f, 0.4f, 0.4f, 0.4f}, // Lift_
     };
 
     // 按当前状态把目标位置刷进 target_position_
