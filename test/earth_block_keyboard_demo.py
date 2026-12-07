@@ -41,7 +41,7 @@ COMMAND_NAMES = {PLACE: "PLACE", PICKUP: "PICKUP"}
 class EarthBlockKeyboardDemo(Node):
     def __init__(self):
         super().__init__("earth_block_keyboard_demo")
-        self.clients = {
+        self.action_clients = {
             side: ActionClient(self, Command, ACTION_NAMES[side]) for side in SIDES
         }
         self._lock = threading.Lock()
@@ -51,7 +51,7 @@ class EarthBlockKeyboardDemo(Node):
         for side in SIDES:
             name = ACTION_NAMES[side]
             print(f"等待 {side} action server {name} ...")
-            while rclpy.ok() and not self.clients[side].wait_for_server(timeout_sec=0.5):
+            while rclpy.ok() and not self.action_clients[side].wait_for_server(timeout_sec=0.5):
                 pass
         if rclpy.ok():
             print("左右 action server 均就绪")
@@ -69,7 +69,7 @@ class EarthBlockKeyboardDemo(Node):
         goal = Command.Goal()
         goal.status = status
         print(f"发送 {side} {COMMAND_NAMES[status]} (status={status})")
-        future = self.clients[side].send_goal_async(goal)
+        future = self.action_clients[side].send_goal_async(goal)
         future.add_done_callback(lambda f: self._goal_response(f, side))
 
     def _goal_response(self, future, side):
@@ -98,6 +98,10 @@ class EarthBlockKeyboardDemo(Node):
 
 
 def main():
+    if not sys.stdin.isatty():
+        print("错误：stdin 不是交互式终端，单键模式不可用。请在真实终端里运行本脚本。")
+        return
+
     rclpy.init()
     node = EarthBlockKeyboardDemo()
     executor = rclpy.executors.SingleThreadedExecutor()
