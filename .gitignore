@@ -4,3 +4,5 @@ build
 .claude
 .cache
 __pycache__
+
+CLAUDE.md
