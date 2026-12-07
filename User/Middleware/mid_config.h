@@ -20,11 +20,12 @@ namespace Middleware
     enum class CommFrameId : uint8_t
     {
         kChassis = 1,       // 底盘：下行目标轮速 16B / 上行轮反馈 32B，双向
-        kEarthBlock = 2,    // Earth Block：下行目标位置+气泵目标 6B / 上行电机反馈+气泵状态 10B，双向
+        kEarthBlockLeft = 2,    // Earth Block：下行目标位置+气泵目标 6B / 上行电机反馈+气泵状态 10B，双向
         kLeg = 3,           // 腿：  下行目标位置 16B / 上行关节反馈 32B，双向
         kSkyBlock = 4,      // Sky Block：四轴目标 16B / 三电机反馈 24B，双向
         // 5：遥控器已从协议中移除；代码保留在 User/Module/Telecontrol，不参与编译
         kPhotoelectric = 6, // 光电开关：仅上行，4 路 0/1 位掩码 1B（固件侧待实现发送）
+        kEarthBlockRight = 7,   // 第二套地块：帧格式与 kEarthBlockLeft 相同
     };
 
 } // namespace Middleware

@@ -33,8 +33,9 @@ struct MotorInstances
     // 夹爪（M2006），独立挂在 CAN2
     // MotorDjiC610 clamp{&hfdcan2, MotorDjiId::kId0x201};
 
-    // Earth Block 导轨（M2006+C610），挂在 CAN2，ID 0x201
-    MotorDjiC610 earth_block{&hfdcan2, MotorDjiId::kId0x201};
+    // Earth Block 导轨（M2006+C610），挂在 CAN2，ID 0x201 / 0x205
+    MotorDjiC610 earth_block_left {&hfdcan2, MotorDjiId::kId0x201};
+    MotorDjiC610 earth_block_right{&hfdcan2, MotorDjiId::kId0x205};
 
     // Sky Block：大臂 C610、小臂 C620、齿条夹爪 C610，统一挂在 CAN2，ID 0x202~0x204
     MotorDjiC610 sky_block_big_arm{&hfdcan2, MotorDjiId::kId0x202};

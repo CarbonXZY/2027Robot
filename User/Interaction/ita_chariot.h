@@ -23,7 +23,8 @@ public:
 
     Module::LegPurePidInteract leg_;
     Module::Chassis chassis_;
-    Module::EarthBlock earth_block_;
+    Module::EarthBlock earth_block_left_;
+    Module::EarthBlock earth_block_right_;
     Module::SkyBlock sky_block_;
 
     // 上位机链路存活，由 100ms 窗口刷新

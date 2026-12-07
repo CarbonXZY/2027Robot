@@ -95,14 +95,14 @@ void Fdcan1Callback(Driver::FdcanRxBuffer *FDCAN_RxMessage)
     }
 }
 
-// CAN2 上是 Earth Block + Sky Block：0x201~0x204
+// CAN2 上是 Earth Block + Sky Block：0x201~0x205
 void Fdcan2Callback(Driver::FdcanRxBuffer *FDCAN_RxMessage)
 {
     switch (FDCAN_RxMessage->Header.Identifier)
     {
         case 0x201:
         {
-            Device::g_motor.earth_block.FdcanRxCpltCallback(FDCAN_RxMessage->Data);
+            Device::g_motor.earth_block_left.FdcanRxCpltCallback(FDCAN_RxMessage->Data);
             break;
         }
         case 0x202:
@@ -118,6 +118,11 @@ void Fdcan2Callback(Driver::FdcanRxBuffer *FDCAN_RxMessage)
         case 0x204:
         {
             Device::g_motor.sky_block_gripper.FdcanRxCpltCallback(FDCAN_RxMessage->Data);
+            break;
+        }
+        case 0x205:
+        {
+            Device::g_motor.earth_block_right.FdcanRxCpltCallback(FDCAN_RxMessage->Data);
             break;
         }
         default:
@@ -174,9 +179,8 @@ void Tim1msCallback()
 
     g_chariot.TimCalculatePeriodElapsedCallback(); 
 
-    // 入队分频到 100Hz：一包 64 字节装不下腿+底盘+地块+天块四帧，Send() 内部会拆成
-    // 2 包；USB 每 ms 只抽 1 包（1000Hz），若每 ms 都入队就是 2000 包/s 灌进来，
-    // 环里恒满，排在后面的帧永远被丢。压到 100Hz 后入队 200 包/s << 1000 包/s。
+    // 入队分频到 100Hz：五帧由 Send() 拆成多个 64 字节以内的 USB 包。
+    // USB 每 ms 只抽 1 包（1000Hz），因此不能每 ms 都入队全部帧。
     if (++g_usb_send_mod >= 10)
     {
         g_usb_send_mod = 0;

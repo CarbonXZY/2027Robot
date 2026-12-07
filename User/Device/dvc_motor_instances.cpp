@@ -24,7 +24,7 @@ constexpr MotorDjiC620::Parameters kChassisParameters
 // Earth Block 导轨: 位置环 + 速度环; 法一的大误差定速接近由 Module 层切换控制模式
 constexpr MotorDjiC610::Parameters kEarthBlockParameters
 {
-    .pid_position = {.k_p = 10.0f, .k_i = 0.0f, .k_d = 0.0f, .out_max = 20.0f},
+    .pid_position = {.k_p = 20.0f, .k_i = 0.0f, .k_d = 0.0f, .out_max = 20.0f},
     .pid_omega    = {.k_p = 3.5f, .k_i = 0.0f, .k_d = 0.0f, .out_max = 10.0f},
 };
 
@@ -62,7 +62,8 @@ void MotorInstances::Init()
     chassis_rear_right.Init(MotorControlMethod::kSpeed, kChassisParameters);
 
     // Earth Block 导轨: 先配置位置环参数, 接线后由 Module::EarthBlock 接管
-    earth_block.Init(MotorControlMethod::kPosition, kEarthBlockParameters);
+    earth_block_left.Init(MotorControlMethod::kPosition, kEarthBlockParameters);
+    earth_block_right.Init(MotorControlMethod::kPosition, kEarthBlockParameters);
 
     sky_block_big_arm.Init(MotorControlMethod::kPosition, kSkyBlockBigArmParameters);
     sky_block_small_arm.Init(MotorControlMethod::kPosition, kSkyBlockSmallArmParameters);

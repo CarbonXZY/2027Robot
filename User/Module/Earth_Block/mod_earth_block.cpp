@@ -19,17 +19,15 @@ EarthBlock::EarthBlock(Device::MotorDjiC610 &motor)
 {
 }
 
-bool EarthBlock::Init(const HardwareConfig &hardware)
+bool EarthBlock::Init(const HardwareConfig &hardware, Middleware::CommFrameId frame_id)
 {
     initialized_ = false;
 
     const bool suction_1_port_valid = hardware.suction_1_port != nullptr;
     const bool suction_1_pin_valid = hardware.suction_1_pin != 0;
 
-    if (hardware.suction_0_port == nullptr ||
-        hardware.suction_0_pin == 0 ||
-        hardware.air_rail_port == nullptr ||
-        hardware.air_rail_pin == 0 ||
+    if ((hardware.suction_0_port != nullptr) != (hardware.suction_0_pin != 0) ||
+        (hardware.air_rail_port != nullptr) != (hardware.air_rail_pin != 0) ||
         suction_1_port_valid != suction_1_pin_valid ||
         motor_ == nullptr ||
         !motor_->IsInitialized())
@@ -48,8 +46,11 @@ bool EarthBlock::Init(const HardwareConfig &hardware)
     motor_rail_calibration_active_ = false;
     motor_rail_control_enabled_ = false;
 
-    suction_enabled_[0] = true;
-    suction_cup_[0].Init(hardware.suction_0_port, hardware.suction_0_pin);
+    suction_enabled_[0] = hardware.suction_0_port != nullptr;
+    if (suction_enabled_[0])
+    {
+        suction_cup_[0].Init(hardware.suction_0_port, hardware.suction_0_pin);
+    }
 
     suction_enabled_[1] = suction_1_port_valid && suction_1_pin_valid;
     if (suction_enabled_[1])
@@ -57,20 +58,23 @@ bool EarthBlock::Init(const HardwareConfig &hardware)
         suction_cup_[1].Init(hardware.suction_1_port, hardware.suction_1_pin);
     }
 
-    air_rail_.Init(hardware.air_rail_port, hardware.air_rail_pin);
+    if (hardware.air_rail_port != nullptr)
+    {
+        air_rail_.Init(hardware.air_rail_port, hardware.air_rail_pin);
+    }
 
     motor_->SetControlMethod(Device::MotorControlMethod::kCurrent);
     motor_->SetTargetCurrent(0.0f);
     motor_->Calculate();
 
     initialized_ = true;
-    interact_.Init(this);
+    interact_.Init(this, frame_id);
     return true;
 }
 
 bool EarthBlock::SuckAllCups()
 {
-    if (!initialized_)
+    if (!initialized_ || (!suction_enabled_[0] && !suction_enabled_[1]))
     {
         return false;
     }
@@ -87,7 +91,7 @@ bool EarthBlock::SuckAllCups()
 
 bool EarthBlock::ReleaseAllCups()
 {
-    if (!initialized_)
+    if (!initialized_ || (!suction_enabled_[0] && !suction_enabled_[1]))
     {
         return false;
     }
@@ -104,7 +108,7 @@ bool EarthBlock::ReleaseAllCups()
 
 bool EarthBlock::AirRailUp()
 {
-    if (!initialized_)
+    if (!initialized_ || hardware_.air_rail_port == nullptr)
     {
         return false;
     }
@@ -115,7 +119,7 @@ bool EarthBlock::AirRailUp()
 
 bool EarthBlock::AirRailDown()
 {
-    if (!initialized_)
+    if (!initialized_ || hardware_.air_rail_port == nullptr)
     {
         return false;
     }
@@ -296,7 +300,7 @@ Enum_AIRPUMP_Status EarthBlock::GetAirRailStatus()
     return air_rail_.Get_Status();
 }
 
-void EarthBlockInteract::Init(EarthBlock *earth_block)
+void EarthBlockInteract::Init(EarthBlock *earth_block, Middleware::CommFrameId frame_id)
 {
     earth_block_ = earth_block;
     if (earth_block_ == nullptr)
@@ -304,7 +308,7 @@ void EarthBlockInteract::Init(EarthBlock *earth_block)
         return;
     }
 
-    UsbRegister();
+    UsbRegister(frame_id);
     last_pump_target_[0] = tx_buffer_.pump_target[0];
     last_pump_target_[1] = tx_buffer_.pump_target[1];
 }
@@ -321,10 +325,10 @@ void EarthBlockInteract::TimCalculate1msCallback()
     UsbFeedback();
 }
 
-void EarthBlockInteract::UsbRegister()
+void EarthBlockInteract::UsbRegister(Middleware::CommFrameId frame_id)
 {
     Middleware::g_usb_communication_interface.Register(
-        static_cast<uint8_t>(Middleware::CommFrameId::kEarthBlock),
+        static_cast<uint8_t>(frame_id),
         &rx_buffer_,
         &tx_buffer_,
         static_cast<uint8_t>(sizeof(rx_buffer_)),
@@ -373,10 +377,21 @@ void EarthBlockInteract::UsbFeedback()
         rx_buffer_.motor.position = earth_block_->GetMotorRailPositionMm();
         rx_buffer_.motor.velocity = earth_block_->GetMotorRailSpeedMmps();
     }
-    rx_buffer_.pump_status[0] =
-        static_cast<uint8_t>(earth_block_->GetAllSuctionStatus());
-    rx_buffer_.pump_status[1] =
-        static_cast<uint8_t>(earth_block_->GetAirRailStatus());
+    // 临时联调：气动件未配置时，把上位机下发的目标状态原样回显。
+    // 上位机要等气泵状态到位才会切换状态机，回显后没有 GPIO 也能测导轨。
+    // 以后把 HardwareConfig 里的气泵 GPIO 填好，这里会自动改回真实状态，无需改代码。
+    const bool has_suction =
+        earth_block_->suction_enabled_[0] || earth_block_->suction_enabled_[1];
+    const bool has_air_rail = earth_block_->hardware_.air_rail_port != nullptr;
+
+    rx_buffer_.pump_status[0] = static_cast<uint8_t>(
+        has_suction
+            ? earth_block_->GetAllSuctionStatus()
+            : (tx_buffer_.pump_target[0] != 0 ? AIRPUMP_Status_Open : AIRPUMP_Status_Close));
+    rx_buffer_.pump_status[1] = static_cast<uint8_t>(
+        has_air_rail
+            ? earth_block_->GetAirRailStatus()
+            : (tx_buffer_.pump_target[1] != 0 ? AIRPUMP_Status_Open : AIRPUMP_Status_Close));
 }
 
 } // namespace Module

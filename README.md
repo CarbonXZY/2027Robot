@@ -88,10 +88,11 @@ R2 机器人的**下位机固件**，运行在 STM32H723VGT6（Cortex-M7，C++20
 | id | 方向 | 设备 | 载荷 | 大小 |
 |----|------|------|------|------|
 | 1 | 双向 | 底盘 | 下行 `ChassisTx` 4 轮目标速度 / 上行 `ChassisRx` 4 轮速度+位置 | tx 16 / rx 32 |
-| 2 | 双向 | 地块 | 下行 `EarthBlockTx` 导轨目标+气泵目标 / 上行 `EarthBlockRx` 电机反馈+气泵状态 | tx 6 / rx 10 |
+| 2 | 双向 | 左地块 | 下行 `EarthBlockTx` 导轨目标+气泵目标 / 上行 `EarthBlockRx` 电机反馈+气泵状态 | tx 6 / rx 10 |
 | 3 | 双向 | 腿 | 下行 `LegTx` 4 腿目标位置 / 上行 `LegRx` 4 腿速度+位置 | tx 16 / rx 32 |
 | 4 | 双向 | 天块 | 下行 `SkyBlockTx` 四轴目标 / 上行 `SkyBlockRx` 三电机反馈 | tx 16 / rx 24 |
 | 6 | 上行 | 光电开关 | `uint8_t` 4 路 0/1 位掩码（固件侧待实现） | tx 1 |
+| 7 | 双向 | 右地块 | 与左地块 帧格式相同 | tx 6 / rx 10 |
 
 - id 值与上位机 `shared_package/Middleware/mid_config.h` 的 `CommFrameId` 一一对应，改动需**两端同步**。
 - id 5 已从协议中移除；`User/Module/Telecontrol/` 与 `User/Device/dvc_crsf.*` 代码保留，但 CMake 已过滤，不参与编译。
@@ -123,7 +124,7 @@ TIM5 配成 1ms，`tsk_config_and_callback.cpp` 里做分频：
 
 ## 6. 硬件链路
 
-- **CAN**：`FDCAN1` 底盘 4 轮（`0x205~0x208`）、`FDCAN2` 地块 + 天块（`0x201~0x204`）、
+- **CAN**：`FDCAN1` 底盘 4 轮（`0x205~0x208`）、`FDCAN2` 地块 + 天块（`0x201~0x205`，地块为 `0x201/0x205`）、
   `FDCAN3` 腿 4 关节（`0x201~0x204`）；发送按电机组分组 ID（`0x200/0x1ff`）统一在 1ms 里发出。
 - **USB-CDC**：与上位机的主链路，异步环形缓冲发送（实测两次发送间隔至少 1ms，连续调用会丢包）。
 

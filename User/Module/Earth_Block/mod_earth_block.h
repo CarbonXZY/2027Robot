@@ -11,6 +11,7 @@
 
 #include "dvc_airtool.h"
 #include "dvc_motor_dji.h"
+#include "mid_config.h"
 
 namespace Module
 {
@@ -39,7 +40,7 @@ public:
     EarthBlockInteract(const EarthBlockInteract &) = delete;
     EarthBlockInteract &operator=(const EarthBlockInteract &) = delete;
 
-    void Init(EarthBlock *earth_block);
+    void Init(EarthBlock *earth_block, Middleware::CommFrameId frame_id);
     void TimCalculate1msCallback();
 
     EarthBlockTx tx_buffer_{};
@@ -50,7 +51,7 @@ private:
 
     uint8_t last_pump_target_[2] = {0, 0};
 
-    void UsbRegister();
+    void UsbRegister(Middleware::CommFrameId frame_id);
     void UsbSetTarget();
     void UsbFeedback();
 };
@@ -75,7 +76,8 @@ public:
     EarthBlock(const EarthBlock &) = delete;
     EarthBlock &operator=(const EarthBlock &) = delete;
 
-    bool Init(const HardwareConfig &hardware);
+    bool Init(const HardwareConfig &hardware,
+              Middleware::CommFrameId frame_id = Middleware::CommFrameId::kEarthBlockLeft);
 
     void TimCalculate1msCallback();
     void TimAlive100msCallback();
@@ -106,7 +108,7 @@ private:
         float direction_sign = 1.0f;
         float min_mm = 0.0f;
         float max_mm = 140.0f;
-        float approach_speed_radps = 6.0f;
+        float approach_speed_radps = 22.0f;
         float switch_error_rad = 0.1f;
 
         Device::CalibrateParams calibration = {
