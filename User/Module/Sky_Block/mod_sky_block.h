@@ -192,7 +192,8 @@ private:
         float Max_Angle_Deg = 90.0f;
         // 校准堵转点对应的关节角度: 堵转时 Offset_Rad 记零点, 再加上这个角度得到关节坐标
         // 实测水平位置读 -8°, 即堵转点相对水平为 +98°
-        float Stop_Angle_Deg = 98.0f;
+        // float Stop_Angle_Deg = 98.0f;
+        float Stop_Angle_Deg = 68.0f;
         // 找限位期间速度环临时使用的 kp, 校准完成后恢复运行参数
         float Calibration_Speed_Kp = 1.4f;
         // 找限位参数: 速度模式, 向负方向顶到限位
