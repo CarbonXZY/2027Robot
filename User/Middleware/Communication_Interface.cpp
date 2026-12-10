@@ -6,11 +6,21 @@
  */
 #include "Communication_Interface.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 
 #include "alg_crc.h"
 #include "drv_irq.h"
+
+#if defined(COMM_INTERFACE_PC_SIDE)
+#include <cstdio>
+
+// 排布日志默认落在进程工作目录；可用 -DCOMM_INTERFACE_LAYOUT_LOG_PATH=\"...\" 覆盖。
+#ifndef COMM_INTERFACE_LAYOUT_LOG_PATH
+#define COMM_INTERFACE_LAYOUT_LOG_PATH "communication_layout.log"
+#endif
+#endif
 
 namespace Middleware
 {
@@ -49,6 +59,7 @@ bool CommunicationInterface::Register(uint8_t id, const void *tx, void *rx, uint
 
     used_ += (tx == nullptr ? 0 : tx_size + kFrameOverhead);
     entries_[count_++] = Entry{id, tx, rx, tx_size, rx_size};
+    initialized_ = false; // 注册表变了，段表留到下次 Send 重建
     return true;
 }
 
@@ -71,40 +82,196 @@ void CommunicationInterface::Send()
         return;
     }
 
-    uint8_t *p = buffer_;
-    for (size_t i = 0; i < count_; ++i)
+    // 首拍（以及注册表变化后的首拍）生成一次发送段表；之后每拍只按表打包。
+    if (!initialized_)
     {
-        if (entries_[i].tx == nullptr)
-        {
-            continue;
-        }
-        const size_t size  = entries_[i].tx_size;
-        const size_t frame = kIdSize + size + kCrcSize;
-
-        // 这一帧装不进本段就先发本段。因为只在帧边界上切，每段开头必定是 id。
-        if (p != buffer_ && static_cast<size_t>(p - buffer_) + frame > kMaxSendSize)
-        {
-            send_function_(buffer_, static_cast<size_t>(p - buffer_));
-            p = buffer_;
-        }
-
-        *p++ = entries_[i].id;
-        {
-            // 模块缓冲可能被更高优先级中断更新, 拷贝期间关中断保证取到完整的一帧
-            Driver::IrqGuard guard;
-            std::memcpy(p, entries_[i].tx, size);
-        }
-        const uint16_t crc = Algorithm::Crc16Ccitt::Calculate(p - kIdSize, kIdSize + size); // 覆盖 [id][data]
-        p += size;
-        *p++ = static_cast<uint8_t>(crc & 0xFF);
-        *p++ = static_cast<uint8_t>(crc >> 8);
+        BuildSendPlan();
+        initialized_ = true;
+#if defined(COMM_INTERFACE_PC_SIDE)
+        DumpSendPlan();
+#endif
     }
 
-    if (p != buffer_)
+    // 按段表发送：段内帧序已经排好，这里不再判断切点。
+    for (size_t s = 0; s < segment_count_; ++s)
     {
+        uint8_t *p = buffer_;
+        for (size_t k = segment_begin_[s]; k < segment_begin_[s + 1]; ++k)
+        {
+            const Entry &e = entries_[send_order_[k]];
+            *p++ = e.id;
+            {
+                // 模块缓冲可能被更高优先级中断更新, 拷贝期间关中断保证取到完整的一帧
+                Driver::IrqGuard guard;
+                std::memcpy(p, e.tx, e.tx_size);
+            }
+            const uint16_t crc = Algorithm::Crc16Ccitt::Calculate(p - kIdSize, kIdSize + e.tx_size); // 覆盖 [id][data]
+            p += e.tx_size;
+            *p++ = static_cast<uint8_t>(crc & 0xFF);
+            *p++ = static_cast<uint8_t>(crc >> 8);
+        }
         send_function_(buffer_, static_cast<size_t>(p - buffer_));
     }
 }
+
+/**
+ * @brief 收集所有 tx 帧的 entries_ 下标，按 (帧重降序, id 升序) 排序。
+ * @param sorted 输出数组，容量至少 kMaxFrames
+ * @return tx 帧数，也是 sorted 的有效长度
+ */
+size_t CommunicationInterface::CollectSortedTx(uint8_t *sorted) const
+{
+    size_t n = 0;
+    for (size_t i = 0; i < count_; ++i)
+    {
+        if (entries_[i].tx != nullptr)
+        {
+            sorted[n++] = static_cast<uint8_t>(i);
+        }
+    }
+
+    // 重量在比较时现算，不额外存数组。id 唯一，比较器不会出现等价元素。
+    std::sort(sorted, sorted + n, [this](uint8_t a, uint8_t b)
+              {
+                  const uint16_t wa = static_cast<uint16_t>(entries_[a].tx_size + kFrameOverhead);
+                  const uint16_t wb = static_cast<uint16_t>(entries_[b].tx_size + kFrameOverhead);
+                  if (wa != wb)
+                  {
+                      return wa > wb; // 重量降序
+                  }
+                  return entries_[a].id < entries_[b].id; // 同重按 id 升序
+              });
+
+    return n;
+}
+
+/**
+ * @brief 最佳适配装箱（BFD）：把已排序的帧装进容量 kMaxSendSize 的段。
+ * @param sorted      按 (重量降序, id 升序) 排好的 entries_ 下标
+ * @param n           帧数
+ * @param bin_of_item 输出：sorted[k] 所属段号，容量至少 n
+ * @return 段数
+ */
+size_t CommunicationInterface::PackBestFitDecreasing(const uint8_t *sorted, size_t n, uint8_t *bin_of_item) const
+{
+    // remaining[b] 是第 b 段剩余容量；0 表示该段已被超大帧独占。
+    uint16_t remaining[kMaxFrames]{};
+    size_t bin_count = 0;
+
+    for (size_t k = 0; k < n; ++k)
+    {
+        const Entry &e = entries_[sorted[k]];
+        const uint16_t w = static_cast<uint16_t>(e.tx_size + kFrameOverhead);
+
+        if (w > kMaxSendSize)
+        {
+            // 帧不能从中间切开（对端按 id 整帧解析），超上限就独占一段。
+            remaining[bin_count] = 0;
+            bin_of_item[k] = static_cast<uint8_t>(bin_count++);
+            continue;
+        }
+
+        size_t best = bin_count;
+        uint16_t best_rem = 0xFFFF;
+        for (size_t b = 0; b < bin_count; ++b)
+        {
+            if (remaining[b] >= w && static_cast<uint16_t>(remaining[b] - w) < best_rem)
+            {
+                best = b;
+                best_rem = static_cast<uint16_t>(remaining[b] - w);
+            }
+        }
+        if (best == bin_count) // 没有放得下的段：开新段
+        {
+            remaining[bin_count] = static_cast<uint16_t>(kMaxSendSize);
+            best = bin_count;
+            ++bin_count;
+        }
+        remaining[best] = static_cast<uint16_t>(remaining[best] - w);
+        bin_of_item[k] = static_cast<uint8_t>(best);
+    }
+
+    return bin_count;
+}
+
+/**
+ * @brief 生成发送段表：先把 tx 帧排序，再装箱，最后展平成一维发送顺序。
+ * 单帧超过段上限时独占一段（保持原 Send 的语义）。
+ */
+void CommunicationInterface::BuildSendPlan()
+{
+    uint8_t sorted[kMaxFrames]{};
+    const size_t n = CollectSortedTx(sorted);
+
+    uint8_t bin_of_item[kMaxFrames]{}; // 排序后第 k 帧所在段
+    const size_t bin_count = PackBestFitDecreasing(sorted, n, bin_of_item);
+
+    // 展平成发送顺序：段按开段顺序，段内保持排序后的顺序。
+    size_t pos = 0;
+    for (size_t b = 0; b < bin_count; ++b)
+    {
+        segment_begin_[b] = static_cast<uint8_t>(pos);
+        for (size_t k = 0; k < n; ++k)
+        {
+            if (bin_of_item[k] == b)
+            {
+                send_order_[pos++] = sorted[k];
+            }
+        }
+    }
+    segment_begin_[bin_count] = static_cast<uint8_t>(pos);
+    segment_count_ = bin_count;
+}
+
+#if defined(COMM_INTERFACE_PC_SIDE)
+/**
+ * @brief 把段表写到 COMM_INTERFACE_LAYOUT_LOG_PATH（默认进程工作目录下）。
+ *        只在 PC 端编译；嵌入式端整段不参与编译。
+ */
+void CommunicationInterface::DumpSendPlan() const
+{
+    std::FILE *fp = std::fopen(COMM_INTERFACE_LAYOUT_LOG_PATH, "w");
+    if (fp == nullptr)
+    {
+        return; // 打不开就算了，不能因为日志影响控制
+    }
+
+    size_t tx_frames = 0;
+    size_t total = 0;
+    for (size_t s = 0; s < segment_count_; ++s)
+    {
+        for (size_t k = segment_begin_[s]; k < segment_begin_[s + 1]; ++k)
+        {
+            total += static_cast<size_t>(entries_[send_order_[k]].tx_size) + kFrameOverhead;
+            ++tx_frames;
+        }
+    }
+
+    std::fprintf(fp, "# CommunicationInterface send plan (BFD)\n");
+    std::fprintf(fp, "# tx frames=%u segments=%u bytes=%u segment cap=%u\n",
+                 static_cast<unsigned>(tx_frames), static_cast<unsigned>(segment_count_),
+                 static_cast<unsigned>(total), static_cast<unsigned>(kMaxSendSize));
+
+    for (size_t s = 0; s < segment_count_; ++s)
+    {
+        size_t bytes = 0;
+        for (size_t k = segment_begin_[s]; k < segment_begin_[s + 1]; ++k)
+        {
+            bytes += static_cast<size_t>(entries_[send_order_[k]].tx_size) + kFrameOverhead;
+        }
+        std::fprintf(fp, "seg %u: %uB", static_cast<unsigned>(s), static_cast<unsigned>(bytes));
+        for (size_t k = segment_begin_[s]; k < segment_begin_[s + 1]; ++k)
+        {
+            const Entry &e = entries_[send_order_[k]];
+            std::fprintf(fp, "  id=%u(%uB)", static_cast<unsigned>(e.id),
+                         static_cast<unsigned>(e.tx_size) + static_cast<unsigned>(kFrameOverhead));
+        }
+        std::fprintf(fp, "\n");
+    }
+
+    std::fclose(fp);
+}
+#endif
 
 void CommunicationInterface::RxRptlCallback(uint8_t *data, uint16_t length)
 {
