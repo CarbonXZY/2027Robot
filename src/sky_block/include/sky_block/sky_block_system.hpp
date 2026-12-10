@@ -234,7 +234,7 @@ private:
     static constexpr double kBigArmStowMm = 0.0;      ///< 收纳/预备天空
     static constexpr double kBigArmExtendMm = 340.0;  ///< 伸出（护球/夹球/抬球/抬天空/放天空）
 
-    static constexpr double kSmallArmStowDeg = 90.0;  ///< 收纳
+    static constexpr double kSmallArmStowDeg = 0.0;  ///< 收纳
     static constexpr double kSmallArmLevelDeg = -22.0;  ///< 水平往下一点
     static constexpr double kSmallArmLiftDeg = 45.0;  ///< 抬球
 
@@ -242,7 +242,7 @@ private:
 
     static constexpr double kGripperOpenMm = 0.0;     ///< 张开
     static constexpr double kGripperBallMm = 35.0;    ///< 夹球
-    static constexpr double kGripperSkyMm = 15.0;     ///< 夹天空方块
+    static constexpr double kGripperSkyMm = 20.0;     ///< 夹天空方块
 
     const double big_arm_target_[kStatusCount] = {
         kBigArmStowMm,    // kInit         收纳
