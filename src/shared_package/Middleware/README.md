@@ -38,14 +38,14 @@
 | 名称 | 值 | 含义 |
 | --- | --- | --- |
 | `kMaxFrames` | 8 | 注册表容量，进程级硬上限 |
-| `kBufferSize` | 128 | 发送打包缓冲大小，也是注册时 tx 总占用量的上限 |
+| `kBufferSize` | 1024 | 发送打包缓冲大小，也是注册时 tx 总占用量的上限 |
 | `kIdSize` | 1 | id 字段字节数 |
 | `kCrcSize` | 2 | crc16 字段字节数 |
 | `kFrameOverhead` | 3 | 每帧固定开销，等于 `kIdSize + kCrcSize` |
 | `kMaxSendSize` | 64 | 单次交给 `send_function` 的字节上限，超了就切段发 |
 
 `kMaxSendSize` 是留给传输层接收缓冲的余量。它与 `kBufferSize` 是两个独立的概念：
-**注册总量可以到 128 字节，而每次实际发送的段不会超过 64 字节**，
+**注册总量可以到 1024 字节，而每次实际发送的段不会超过 64 字节**，
 中间的差额由 `Send()` 自己切段消化。
 
 ## 接口
@@ -82,19 +82,22 @@
 
 ## 发送
 
-`Send()` 由控制线程调用，按注册顺序遍历所有 tx 非空的表项，逐帧写入打包缓冲：
+`Send()` 由控制线程调用。**首次调用时**（以及注册表变化后的首次调用）先用 BFD
+生成一次发送段表，之后每拍只按段表打包：
 
-1. 累加当前段；若**下一帧装进当前段会超过 `kMaxSendSize`**，先把当前段交给
-   `send_function` 发出去，再从头开始新的一段。
-2. 循环结束后把尾段发出。
+1. 装箱单元是整帧，重量为 `tx_size + kFrameOverhead`，段容量为 `kMaxSendSize`。
+2. 帧按 **(重量降序, id 升序)** 排序后做最佳适配（Best Fit Decreasing）：
+   每帧放进"放得下且剩余最少"的段，放不下就开新段。排布只由 id 和尺寸决定，
+   **与注册顺序无关**。
+3. 单帧超过 `kMaxSendSize` 时无法切分（从帧中间切开对端必丢），独占一段超限发出。
 
 因为只在帧边界上切，**每一段的开头必定是一个 id**，所以对端按包解析时天然对齐。
-前面提到的 128 / 64 差额就是靠这一步消化的：注册总量超过 64 字节时，
-`Send()` 会在帧边界上切成 n 段，每段单独调一次 `send_function`。
-最坏情况是每帧独占一段，即 n 最多等于 tx 帧数（受 `kMaxFrames` 限制，至多 8）。
+段数不会低于 ⌈总字节 / kMaxSendSize⌉；BFD 是启发式，实际可能多 1 段。
 
-一个例外：**单帧本身就超过 `kMaxSendSize` 时无法切分**（从帧中间切开对端必丢），
-只能让它独占一段、临时超限发出去。因此单个结构体不应超过 64 字节。
+段表用定长数组实现（`send_order_` / `segment_begin_`），无堆分配，嵌入式端可直接
+复用同一份实现。PC 端（定义了 `COMM_INTERFACE_PC_SIDE` 的桌面编译）在首次生成段表时
+会把排布写到进程工作目录下的 `communication_layout.log`（可用
+`-DCOMM_INTERFACE_LAYOUT_LOG_PATH=\"...\"` 覆盖）；嵌入式端整段日志代码不参与编译。
 
 ## 接收
 
@@ -133,8 +136,8 @@
 
 ## 已知限制
 
-- **`kMaxFrames = 8`** 是进程级上限。全局只有一个注册表、且只在 bringup 绑一次，
-  所以一个进程里最多挂 8 个设备（底盘这种整帧绑定的只占 1 个）。
+- **`kMaxFrames = 16`** 是进程级上限。全局只有一个注册表、且只在 bringup 绑一次，
+  所以一个进程里最多挂 16 个设备（底盘这种整帧绑定的只占 1 个）。
 - **绑定只在 bringup 做一次**。`Init` 不可重入、`Register` 不可撤销，
   `on_cleanup` 之后重走 `on_configure` 会因为重复 id 被拒。USB 掉了就重启节点。
 - **不做重组**。前提是下位机固件保证一次 `write` 对应一个 USB 传输，
@@ -155,7 +158,7 @@ struct ChassisRx { Device::MotorFeedbackFrame motor[4]; };
 ChassisTx Tx;
 ChassisRx Rx;
 
-// 绑定：整个结构体一帧，id=1，下行 16 字节、上行 36 字节
+// 绑定：整个结构体一帧，id=1，下行 16 字节、上行 32 字节
 Middleware::g_usb_communication_interface.Register(1, &Tx, &Rx, sizeof(Tx), sizeof(Rx));
 
 // 控制线程：写结构体后打包发出
